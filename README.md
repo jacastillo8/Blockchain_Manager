@@ -53,6 +53,9 @@ To call the API from Postman or another program, create an access token in `My a
 ### Run contract methods from the browser
 Log in, open a blockchain and go to its `Contracts` tab. New contracts are checked when you select their files: the form lists the functions found and reports problems before deploying (a quick check, not a security audit). Select a deployed contract to run its methods. Choose a method (admins also choose the blockchain user), then run a query (reads only) or submit a transaction (writes to the ledger).
 
+### Analytics
+Admins can follow the activity of every blockchain in `Analytics`: transactions and queries over time, response times, failures, and the use of each contract, method and user. The same figures are available as JSON from `GET /metrics`, with the optional parameters `bid`, `days` (30 by default, 0 for all) and `timeZone` (e.g., `America/Chicago`).
+
 ### Use postman collection to interact with service
 * Set the collection's `token` variable to an access token from `My account`
 * Create a new admin user to operate BCM (`Create Admin User`, with your `SETUP_KEY` in the `Setup-Key` header)
