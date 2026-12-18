@@ -11,7 +11,8 @@
             </div>
             <div class="field">
                 <label for="orderers">Orderers</label>
-                <input type="number" id="orderers" min="1" max="1" value="1" required>
+                <input type="number" id="orderers" min="1" max="9" value="1" required aria-describedby="orderers-hint">
+                <small id="orderers-hint">1 is enough for testing. With 3 the blockchain still works if one stops, and with 5 if two stop.</small>
             </div>
             <div class="field">
                 <label for="orgs">Number of organizations</label>
