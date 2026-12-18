@@ -27,7 +27,8 @@
           "raw": "{\n\t\"email\": \"myadminemail@email.com\",\n\t\"password\": \"mypassword\"\n}"
         },
         "url": {
-          "raw": "localhost:4000/auth/createAdmin",
+          "raw": "https://localhost:4000/auth/createAdmin",
+          "protocol": "https",
           "host": [
             "localhost"
           ],
@@ -56,7 +57,8 @@
           "raw": "{\n\t\"requestor\": \"other_user\",\n\t\"message\": {\n\t\t\"method\": \"insertSimple\",\n\t\t\"args\": {\n\t\t\t\"type\": \"TEST\"\n\t\t},\n\t\t\"data\": {\n\t\t\t\"key1\": \"value1\"\n\t\t}\n\t}\n}"
         },
         "url": {
-          "raw": "localhost:4000/api/:bid/:cid/insert",
+          "raw": "https://localhost:4000/api/:bid/:cid/insert",
+          "protocol": "https",
           "host": [
             "localhost"
           ],
@@ -97,7 +99,8 @@
           "raw": "{\n\t\"requestor\": \"other_user\",\n\t\"message\": {\n\t\t\"method\": \"getSimple\",\n\t\t\"args\": {\n\t\t\t\"type\": \"TEST\"\n\t\t}\n\t}\n}"
         },
         "url": {
-          "raw": "localhost:4000/api/:bid/:cid/evaluate",
+          "raw": "https://localhost:4000/api/:bid/:cid/evaluate",
+          "protocol": "https",
           "host": [
             "localhost"
           ],

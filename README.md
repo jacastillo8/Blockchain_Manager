@@ -41,6 +41,17 @@ npm start              # Starts Blockchain service on Port 4000
 # Remove all containers
 npm run clean
 ```
+### HTTPS
+The service only works over HTTPS, at `https://<server>:4000`. Visits to `http://` addresses are redirected.
+
+On its first start it creates a self-signed certificate in `express_app/certs`, which requires `openssl`. Connections are encrypted, but browsers show a warning because no authority vouches for the certificate. To avoid it, choose one:
+* Get a certificate for the server's domain name (e.g., from your institution or Let's Encrypt) and set the paths of its PEM files in `TLS_CERT` (full chain) and `TLS_KEY` in `.env`. Restart the service whenever the certificate is renewed.
+* Install `express_app/certs/cert.pem` as trusted on each computer. Never share `key.pem`.
+
+The self-signed certificate covers the names and addresses the server had when it was created. If they change, delete `express_app/certs` and restart the service.
+
+Other programs must use `https://` as well. With a self-signed certificate, turn off `SSL certificate verification` in Postman's settings, or give the program `cert.pem` to trust (e.g., `curl --cacert cert.pem`, or `NODE_EXTRA_CA_CERTS=cert.pem` for Node.js).
+
 ### Accounts
 Every page and API route requires an account.
 * **Admins** are created with `Create Admin User` in Postman. They manage everything.

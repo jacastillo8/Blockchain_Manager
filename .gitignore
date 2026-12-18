@@ -1,5 +1,6 @@
 /express_app/node_modules
 /express_app/.env
+/express_app/certs
 /express_app/scripts/build_compose/__pycache__
 /express_app/package-lock.json
 /express_app/server.log
