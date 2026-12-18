@@ -14,7 +14,8 @@
             <a class="brand" href="/">Blockchain Manager</a>
             <nav aria-label="Main">
                 <% if (user) { %>
-                    <span class="who"><%= user.username %></span>
+                    <% if (user.role === 'admin') { %><a href="/accounts">Accounts</a><% } %>
+                    <a href="/account"><%= user.username %></a>
                     <a href="/auth/logout">Log out</a>
                 <% } else { %>
                     <a href="/login">Log in</a>

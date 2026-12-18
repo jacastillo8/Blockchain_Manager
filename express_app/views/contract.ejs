@@ -1,0 +1,50 @@
+<%- include('partials/header', { title: 'Contract', crumbs: [
+    { label: 'Contracts', href: chainUrl(bid, 'contracts') }, { label: 'Run methods' }] }) %>
+<div class="page-head">
+    <div>
+        <h1 id="contract-name">Contract</h1>
+        <p id="contract-info" class="muted"></p>
+        <p class="mono muted">ID: <%= cid %></p>
+    </div>
+</div>
+<div id="state" data-bid="<%= bid %>" data-cid="<%= cid %>"></div>
+<div id="console" class="console" hidden>
+    <form id="call" class="form">
+        <div class="field">
+            <% if (user.role === 'admin') { %>
+            <label for="requestor">Run as</label>
+            <select id="requestor" required></select>
+            <% } else { %>
+            <label for="requestor">Running as</label>
+            <input id="requestor" value="<%= user.chain ? user.chain.enrollmentID : '' %>" readonly>
+            <% } %>
+        </div>
+        <div class="field">
+            <label for="method">Method</label>
+            <input id="method" list="methods" required autocomplete="off" spellcheck="false" aria-describedby="method-hint">
+            <datalist id="methods"></datalist>
+            <small id="method-hint"></small>
+        </div>
+        <div class="field">
+            <label for="args">Arguments (JSON)</label>
+            <textarea id="args" rows="4" spellcheck="false">{}</textarea>
+        </div>
+        <div class="field">
+            <label for="data">Data (JSON)</label>
+            <textarea id="data" rows="6" spellcheck="false" aria-describedby="data-hint">{}</textarea>
+            <small id="data-hint">Only sent with transactions. Queries ignore it.</small>
+        </div>
+        <div id="call-error" class="notice error" role="alert" hidden></div>
+        <%# Query comes first so that pressing Enter never writes to the ledger %>
+        <div class="actions">
+            <button type="submit" class="btn" value="evaluate">Run query</button>
+            <button type="submit" class="btn primary" value="insert">Submit transaction</button>
+        </div>
+        <p class="muted hint">A query only reads. A transaction is recorded on the ledger permanently.</p>
+    </form>
+    <section aria-labelledby="results-title">
+        <h2 id="results-title">Results</h2>
+        <div id="results" aria-live="polite"><p class="muted">Results appear here, newest first. They are cleared when you leave the page.</p></div>
+    </section>
+</div>
+<%- include('partials/footer', { script: 'contract.js' }) %>

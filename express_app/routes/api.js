@@ -8,11 +8,16 @@ const Transaction = require('../models/transaction');
 const Chain = require('../models/chain');
 
 const { Blockchain } = require('../services/Blockchain');
-const { storeChainId, updateChainId, appendNewChainUser, 
+const { storeChainId, updateChainId, 
     generateChainId, searchChainId, appendNewChainContract, 
     updateChainBenchmark, appendNewChannel, removeChainId } = require('../services/ChainModel');
 
-const { validateChain, validateChannel, validateContract, validateUser, badRequest } = require('../services/utils/validate');
+const { validateChain, validateChannel, badRequest } = require('../services/utils/validate');
+const { findMethods, inspectContract } = require('../services/utils/inspectContract');
+const User = require('../models/user');
+const { withLock } = require('../services/utils/lock');
+const { enrollUser } = require('../services/chainUsers');
+const { isAdminUser, canOpenChain, visibleChain, visibleContracts, deployedName, assertDeployable } = require('../services/access');
 const { authenticateSession, isAdmin } = require('./auth');
 
 const MAX_CHUNK_SIZE = 28; // MB - FUTURE: PROVIDED IN UTILS
@@ -26,7 +31,7 @@ const storage = multer.diskStorage({
     destination: function(req, file, cb) {
         let owner = req.params.owner;
         // Create a directory based on the file name
-        const uploadDir = path.join(__dirname, '..', '..', 'blockchain_base', 'chains', `bc_${owner}`, 'chaincode', req.body.name);
+        const uploadDir = path.join(__dirname, '..', '..', 'blockchain_base', 'chains', `bc_${owner}`, 'chaincode', deployedName(req.user, req.body.name));
 
         // Check if the directory exists, if not, create it
         if (!fs.existsSync(uploadDir)) {
@@ -45,7 +50,7 @@ const storage = multer.diskStorage({
 const fileFilter = function(req, file, cb) {
     // Runs before anything is written: the contract name becomes a folder name
     try {
-        validateContract(req.body);
+        assertDeployable(req.user, req.chainDoc, { ...req.body, name: deployedName(req.user, req.body.name) });
     } catch (err) {
         return cb(err);
     }
@@ -53,14 +58,18 @@ const fileFilter = function(req, file, cb) {
     else cb(badRequest('Only .js and .json files are allowed'));
 }
 
-const upload = multer({ 
+const uploadUpTo = megabytes => multer({ 
     storage: storage, 
     limits: { 
-        // FUTURE: DEFINE ACCORDING TO APPLICATION CONTRACT - AI OFTEN HAVE MODELS OF > 500MB
-        fileSize: 1024 * 1024 * 600 
+        fileSize: 1024 * 1024 * megabytes 
     }, 
     fileFilter: fileFilter
-});
+}).array('files', 2);
+
+// FUTURE: DEFINE ACCORDING TO APPLICATION CONTRACT - AI OFTEN HAVE MODELS OF > 500MB
+const adminUpload = uploadUpTo(600);
+const studentUpload = uploadUpTo(10);
+const uploadContract = (req, res, next) => (isAdminUser(req.user) ? adminUpload : studentUpload)(req, res, next);
 
 // Middlewares
 async function checkChainId(req, res, next) {
@@ -69,17 +78,18 @@ async function checkChainId(req, res, next) {
     if (error) {
         logger.error(`function: checkChainId    status: 500 error ${error.message}`);
         res.status(500).json({ message: error.message });
-    } else if (doc) {
+    } else if (doc && canOpenChain(req.user, doc.id)) {
         res.locals.doc = doc;
         next();
         return
     }
-    else res.status(404).json({});
+    else res.status(404).json({ message: 'Blockchain not found' });
 }
 
 async function addParams(req, res, next) {
     let doc = res.locals.doc;
     req.params.owner = doc.owner;
+    req.chainDoc = doc;
     next();
     return;
 }
@@ -95,10 +105,16 @@ function isBodyEmpty(req, res, next) {
 
 function prepareEndpoint(req, res, next) {
     let doc = res.locals.doc;
+    if (!req.body.message || typeof req.body.message.method !== 'string' || req.body.message.method === '') {
+        logger.error(`function: prepareEndpoint bid: ${doc.id}  cid: ${req.params.cid}  status: 400 error: Missing message.method`);
+        return res.status(400).json({ message: 'The request needs a message with a method name' });
+    }
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
-    let contract = bc.contract(req.params.cid);
-    if (Object.keys(contract).length !== 0) {
+    let contract = visibleContracts(req.user, doc, bc.contracts).find(c => c.id === req.params.cid);
+    if (contract) {
         let users = bc.users();
+        // Students always act as themselves, whatever the request says
+        if (!isAdminUser(req.user)) req.body.requestor = req.user.chain.enrollmentID;
         let affiliation = getAffiliation(req.body.requestor, users);
         if (affiliation === null) {
             logger.error(`function: prepareEndpoint client: ${req.body.requestor} bid: ${doc.id}  cid: ${req.params.cid}  status: 400 error: Requestor not found`);
@@ -122,10 +138,22 @@ function prepareEndpoint(req, res, next) {
 }
 
 // Routes
+router.use(function(req, res, next) {
+    if (req.method === 'OPTIONS') return res.sendStatus(204); // CORS preflights carry no credentials
+    authenticateSession(req, res, next);
+});
+
 router.get('/', async function(req, res) {
-    let chains = await Chain.find({});
+    let chains;
+    try {
+        chains = await Chain.find({});
+    } catch (err) {
+        logger.error(`GET    /api    status: 500 error: ${err.message}`);
+        return res.status(500).json({ message: 'Unable to list the blockchains' });
+    }
     logger.info("GET    /api    status: 200");
-    res.status(200).json(chains.map(c => ({ ...c.toObject(), building: building.has(c.id) })));
+    res.status(200).json(chains.filter(c => canOpenChain(req.user, c.id))
+        .map(c => ({ ...visibleChain(req.user, c.toObject()), building: building.has(c.id) })));
 });
 
 router.post('*', isBodyEmpty);
@@ -136,7 +164,7 @@ router.post('/', authenticateSession, isAdmin, async function(req, res) {
     try {
         validateChain(body);
     } catch (err) {
-        logger.error(`POST  /api    user: ${req.session.user.username}  status: 400 error: ${err.message}`);
+        logger.error(`POST  /api    user: ${req.user.username}  status: 400 error: ${err.message}`);
         return res.status(400).json({ message: err.message });
     }
     let bid = await generateChainId(body);
@@ -144,14 +172,14 @@ router.post('/', authenticateSession, isAdmin, async function(req, res) {
         try {
             let bc = new Blockchain(body.orderers, body.orgs, body.owner, body.channels, body.status, body.block, body.benchmark);
             await storeChainId(bc.info, bid);
-            logger.info(`POST   /api    user: ${req.session.user.username}  bid: ${bid} status: 201`);
+            logger.info(`POST   /api    user: ${req.user.username}  bid: ${bid} status: 201`);
             res.status(201).json({ bid });
         } catch (err) {
-            logger.error(`POST  /api    user: ${req.session.user.username}  bid: ${bid} status: 400 error: ${err.message}`);
+            logger.error(`POST  /api    user: ${req.user.username}  bid: ${bid} status: 400 error: ${err.message}`);
             res.status(400).json({ message: err.message });
         }
     } else {
-        logger.error(`POST  /api    user: ${req.session.user.username}  bid: ${bid} status: 400 error: Owner can only own a single Blockchain`);
+        logger.error(`POST  /api    user: ${req.user.username}  bid: ${bid} status: 400 error: Owner can only own a single Blockchain`);
         res.status(400).json({ message: 'Owner can only own a single Blockchain' });
     }
 });
@@ -160,7 +188,7 @@ router.get('/:bid', async function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     logger.info(`GET    /api/:bid   bid: ${doc.id}  status: 200`);
-    res.json({ ...bc.info, building: building.has(doc.id) });
+    res.json({ ...visibleChain(req.user, bc.info), building: building.has(doc.id) });
 });
 
 router.delete('/:bid', authenticateSession, isAdmin, async function(req, res) {
@@ -169,17 +197,19 @@ router.delete('/:bid', authenticateSession, isAdmin, async function(req, res) {
     if (building.has(doc.id)) return res.status(409).json({ message: 'Blockchain is being built. Wait until it finishes' });
     let status = await bc.clean();
     if (!status) {
-        logger.error(`DELETE    /api/:bid   user: ${req.session.user.username}  bid: ${doc.id}  status: 500 error: Unable to remove Blockchain`);
+        logger.error(`DELETE    /api/:bid   user: ${req.user.username}  bid: ${doc.id}  status: 500 error: Unable to remove Blockchain`);
         res.status(500).json({ message: 'Unable to remove Blockchain. See the server log for details' });
         return;
     }
     try {
+        // Identities die with the blockchain, and a new one for this owner reuses its ID
+        await User.updateMany({ 'chain.bid': doc.id }, { $set: { chain: null } });
         await removeChainId(doc.id);
     } catch (err) {
-        logger.error(`DELETE    /api/:bid   user: ${req.session.user.username}  bid: ${doc.id}  status: 500 error: ${err.message}`);
+        logger.error(`DELETE    /api/:bid   user: ${req.user.username}  bid: ${doc.id}  status: 500 error: ${err.message}`);
         return res.status(500).json({ message: err.message });
     }
-    logger.info(`DELETE /api/:bid   user: ${req.session.user.username}  bid: ${doc.id}  status: 200`);
+    logger.info(`DELETE /api/:bid   user: ${req.user.username}  bid: ${doc.id}  status: 200`);
     res.json({});
 });
 
@@ -194,7 +224,7 @@ router.get('/:bid/channel', function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     logger.info(`GET    /api/:bid/channel   bid: ${doc.id}  status: 200`);
-    res.json(bc.info.channels);
+    res.json(visibleChain(req.user, bc.info).channels);
 });
 
 router.post('/:bid/channel', authenticateSession, isAdmin, async function(req, res) {
@@ -206,10 +236,10 @@ router.post('/:bid/channel', authenticateSession, isAdmin, async function(req, r
         // TODO - Instantiate channel with contracts
         await appendNewChannel(channel, doc.id);
     } catch (err) {
-        logger.error(`POST   /api/:bid/channel   user: ${req.session.user.username}   bid: ${doc.id}  status: ${err.status || 500} error: ${err.message}`);
+        logger.error(`POST   /api/:bid/channel   user: ${req.user.username}   bid: ${doc.id}  status: ${err.status || 500} error: ${err.message}`);
         return res.status(err.status || 500).json({ message: err.message });
     }
-    logger.info(`POST   /api/:bid/channel   user: ${req.session.user.username}   bid: ${doc.id}  status: 201`);
+    logger.info(`POST   /api/:bid/channel   user: ${req.user.username}   bid: ${doc.id}  status: 201`);
     res.status(201).json({});
 })
 
@@ -224,15 +254,15 @@ router.get('/:bid/build', authenticateSession, isAdmin, async function(req, res)
             if (info.status) {
                 await updateChainId(doc.id, bc.contracts);
                 // TODO - create listeners
-                logger.info(`GET    /api/:bid/build user: ${req.session.user.username}   bid: ${doc.id}  status: 200`);
+                logger.info(`GET    /api/:bid/build user: ${req.user.username}   bid: ${doc.id}  status: 200`);
                 res.json({ status: info.status, contracts: info.contracts });
             }
         } else {
-            logger.error(`GET   /api/:bid/build user: ${req.session.user.username}   bid: ${doc.id}  status: 409 error: Resource built already`);
+            logger.error(`GET   /api/:bid/build user: ${req.user.username}   bid: ${doc.id}  status: 409 error: Resource built already`);
             res.status(409).json({ message: 'Resource built already' });
         }
     } catch (err) {
-        logger.error(`GET   /api/:bid/build user: ${req.session.user.username}   bid: ${req.params.bid}  status: 500 error: ${err.message}`);
+        logger.error(`GET   /api/:bid/build user: ${req.user.username}   bid: ${req.params.bid}  status: 500 error: ${err.message}`);
         res.status(500).json({ message: err.message });
     } finally {
         building.delete(doc.id);
@@ -249,18 +279,18 @@ router.post('/:bid/benchmark', authenticateSession, isAdmin, async function(req,
             info.id = doc.id;
             await bc.buildCaliper(req.body.channel);
             //updateChainBenchmark(info.id);
-            logger.info(`POST   /api/:bid/benchmark user: ${req.session.user.username}   bid: ${doc.id}  status: 200`);
+            logger.info(`POST   /api/:bid/benchmark user: ${req.user.username}   bid: ${doc.id}  status: 200`);
             res.json({});
             return;
         }
         throw Error('Caliper is already running');
     } catch (err) {
-        logger.error(`POST  /api/:bid/benchmark user: ${req.session.user.username}   bid: ${doc.id}  status: 500 error: ${err.message}`)
+        logger.error(`POST  /api/:bid/benchmark user: ${req.user.username}   bid: ${doc.id}  status: 500 error: ${err.message}`)
         res.status(500).json({ message: err.message });
     }
 });
 
-router.get('/:bid/config/:orgName', function(req, res) {
+router.get('/:bid/config/:orgName', authenticateSession, isAdmin, function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     let enrolledOrgs = bc.info.orgs;
@@ -303,49 +333,32 @@ router.get('/:bid/organizations', function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     logger.info(`GET    /api/:bid/organizations bid: ${doc.id}  status: 200`);
-    res.json(bc.info.orgs);
+    res.json(visibleChain(req.user, bc.info).orgs);
 });
 
 router.get('/:bid/users', authenticateSession, isAdmin, function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
-    logger.info(`GET    /api/:bid/users user: ${req.session.user.username}   bid: ${doc.id}  status: 200`);
+    logger.info(`GET    /api/:bid/users user: ${req.user.username}   bid: ${doc.id}  status: 200`);
     res.json(bc.users());
 });
 
 router.get('/:bid/users/:orgName', authenticateSession, isAdmin, function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
-    logger.info(`GET    /api/:bid/users/:orgName    user: ${req.session.user.username}   bid: ${doc.id}  orgName: ${req.params.orgName}  status: 200`);
+    logger.info(`GET    /api/:bid/users/:orgName    user: ${req.user.username}   bid: ${doc.id}  orgName: ${req.params.orgName}  status: 200`);
     res.json(bc.users(req.params.orgName));
 });
 
 router.post('/:bid/users', authenticateSession, isAdmin, async function(req, res) {
     let doc = res.locals.doc;
-    let body = req.body;
-    if (doc.status) {
-        let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
-        let index = translateUserOrg(doc, body);
-        if (index > -1) {
-            try {
-                validateUser(body.name, body.department);
-                body.org = doc.orgs[index].id;
-                let client = { enrollmentID: body.name, org: body.org, department: body.department, type: "client" };
-                await bc.enroll(client);
-                await appendNewChainUser(client, doc.id);
-                logger.info(`POST   /api/:bid/users user: ${req.session.user.username}   bid: ${doc.id}  status: 201`);
-                res.status(201).json({});
-            } catch (err) {
-                logger.error(`POST   /api/:bid/users user: ${req.session.user.username}   bid: ${doc.id}  status: 400    error: ${err.message}`);
-                res.status(400).json({ message: err.message });
-            }
-        } else {
-            logger.error(`POST   /api/:bid/users user: ${req.session.user.username}   bid: ${doc.id}  status: 400    error: Username does not belong to a registered organization`);
-            res.status(400).json({ message: 'Username does not belong to a registered organization' });
-        }
-    } else {
-        logger.error(`POST   /api/:bid/users user: ${req.session.user.username}   bid: ${doc.id}  status: 400    error: Resource not initialized`);
-        res.status(400).json({ message: 'Resource not initialized' });   
+    try {
+        await enrollUser(doc.id, { name: req.body.name, org: req.body.org, department: req.body.department });
+        logger.info(`POST   /api/:bid/users user: ${req.user.username}   bid: ${doc.id}  status: 201`);
+        res.status(201).json({});
+    } catch (err) {
+        logger.error(`POST   /api/:bid/users user: ${req.user.username}   bid: ${doc.id}  status: 400    error: ${err.message}`);
+        res.status(400).json({ message: err.message });
     }
 });
 
@@ -353,29 +366,51 @@ router.get('/:bid/contracts', function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     logger.info(`GET    /api/:bid/contracts bid: ${doc.id}  status: 200`);
-    res.json(bc.contracts);
+    res.json(visibleContracts(req.user, doc, bc.contracts));
 });
 
-router.post('/:bid/contracts', authenticateSession, isAdmin, addParams, upload.array('files', 2), async function(req, res) {
+router.post('/:bid/contracts', addParams, uploadContract, async function(req, res) {
+    let bid = res.locals.doc.id;
+    let contract = { channel: req.body.channel, name: deployedName(req.user, req.body.name), version: req.body.version };
+    if (!isAdminUser(req.user)) contract.owner = req.user.chain.enrollmentID;
+    try {
+        // One at a time per blockchain, re-reading it so that names taken meanwhile are seen
+        let cid = await withLock(`deploy:${bid}`, async () => {
+            let { doc } = await searchChainId(bid);
+            if (!doc || !doc.status) throw badRequest('Resource not initialized');
+            assertDeployable(req.user, doc, contract);
+            let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
+            let result = await bc.installContract(contract.channel, contract.name, contract.version);
+            await appendNewChainContract(contract, bid);
+            return result.cid;
+        });
+        logger.info(`POST   /api/:bid/contracts user: ${req.user.username}   bid: ${bid}  contract: ${contract.name} ${contract.version}  status: 201`);
+        res.status(201).json({ cid });
+    } catch (err) {
+        let status = err.status || 400;
+        logger.error(`POST   /api/:bid/contracts user: ${req.user.username}   bid: ${bid}  status: ${status} error: ${err.message}`);
+        res.status(status).json({ message: err.message });
+    }
+});
+
+// Checks contract files before they are deployed. Nothing is stored or executed
+router.post('/:bid/contracts/check', function(req, res) {
+    let files = req.body.files;
+    let valid = Array.isArray(files) && files.every(f => f && typeof f.name === 'string' && typeof f.source === 'string');
+    if (!valid) return res.status(400).json({ message: 'A list of files with name and source is required' });
+    logger.info(`POST   /api/:bid/contracts/check user: ${req.user.username}   bid: ${res.locals.doc.id}  status: 200`);
+    res.json(inspectContract(files));
+});
+
+// Method names found in the uploaded source, offered as suggestions by the contract page
+router.get('/:bid/contracts/:cid/methods', function(req, res) {
     let doc = res.locals.doc;
-    let body = req.body;
-    if (doc.status) {
-        let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
-        try {
-            validateContract(body);
-            let cid = await bc.installContract(body.channel, body.name, body.version);
-            body.id = cid;
-            await appendNewChainContract(body, doc.id);
-            logger.info(`POST   /api/:bid/contracts bid: ${doc.id}  status: 201`);
-            res.status(201).json({ cid: cid.cid });
-        } catch (err) {
-            logger.error(`POST   /api/:bid/contracts bid: ${doc.id}  status: 400 error: ${err.message}`);
-            res.status(400).json({ message: err.message });
-        }
-    } else {
-        logger.error(`POST   /api/:bid/contracts bid: ${doc.id}  status: 400    error: Resource not initialized`);
-        res.status(400).json({ message: 'Resource not initialized' });  
-    } 
+    let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
+    let contract = visibleContracts(req.user, doc, bc.contracts).find(c => c.id === req.params.cid);
+    if (!contract) return res.status(404).json({ message: 'Contract not found' });
+    let folder = path.join(__dirname, '..', '..', 'blockchain_base', 'chains', `bc_${doc.owner}`, 'chaincode', path.basename(contract.name));
+    logger.info(`GET    /api/:bid/contracts/:cid/methods user: ${req.user.username}   bid: ${doc.id}  cid: ${req.params.cid}  status: 200`);
+    res.json(readContractMethods(folder));
 });
 
 /*router.get('/:bid/contracts/:cid', function(req, res) {
@@ -513,7 +548,7 @@ router.post('/:bid/:cid/insert', prepareEndpoint, async function(req, res) {
             type: 'insert',
             inTransit: Date.now() - startTime
         });
-        newTX.save();
+        newTX.save().catch(logSaveError);
         logger.info(`POST   /api/:bid/:cid/insert   client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 201`);
         res.status(201).json(result);
     } catch (err) {
@@ -525,7 +560,7 @@ router.post('/:bid/:cid/insert', prepareEndpoint, async function(req, res) {
             type: 'insert',
             inTransit: Date.now() - startTime
         });
-        newTX.save();
+        newTX.save().catch(logSaveError);
         logger.error(`POST   /api/:bid/:cid/insert   client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 500    error: ${err.message}`);
         res.status(500).json({ error: err.message });
     }
@@ -551,7 +586,7 @@ router.post('/:bid/:cid/evaluate', prepareEndpoint, async function(req, res) {
             type: 'query',
             inTransit: Date.now() - startTime
         });
-        newTX.save();
+        newTX.save().catch(logSaveError);
         logger.info(`POST   /api/:bid/:cid/evaluate client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 200`);
         res.json(result);
     } catch (err) {
@@ -563,7 +598,7 @@ router.post('/:bid/:cid/evaluate', prepareEndpoint, async function(req, res) {
             type: 'query',
             inTransit: Date.now() - startTime
         });
-        newTX.save();
+        newTX.save().catch(logSaveError);
         logger.error(`POST   /api/:bid/:cid/evaluate client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 500    error: ${err.message}`);
         res.status(500).json({ error: err.message });
     }
@@ -574,20 +609,25 @@ router.use(function(err, req, res, next) {
     let status = err instanceof multer.MulterError ? 400 : (err.status || 500);
     logger.error(`${req.method}   ${req.originalUrl}  status: ${status} error: ${err.message}`);
     if (res.headersSent) return next(err);
-    let message = status === 400 ? err.message : (status === 404 ? 'File not found' : 'Internal error');
+    let message = status === 404 ? 'File not found' : (status < 500 ? err.message : 'Internal error');
     res.status(status).json({ message });
 });
 
 // Helper Functions
-function translateUserOrg(doc, user) {
-    let org = null;
-    for (let i=0; i < doc.orgs.length; i++) {
-        org = doc.orgs[i];
-        if (org.name === user.org) {
-            return i;
-        }
+function logSaveError(err) {
+    logger.error(`function: newTX.save    error: ${err.message}`);
+}
+
+function readContractMethods(folder) {
+    let methods = new Set();
+    let files = fs.existsSync(folder) ? fs.readdirSync(folder).filter(f => path.extname(f) === '.js') : [];
+    for (let file of files) {
+        let filePath = path.join(folder, file);
+        if (fs.statSync(filePath).size > 5 * 1024 * 1024) continue;
+        let source = fs.readFileSync(filePath, 'utf8');
+        findMethods(source).forEach(name => methods.add(name));
     }
-    return -1;
+    return [...methods];
 }
 
 function getAffiliation(user, users) {

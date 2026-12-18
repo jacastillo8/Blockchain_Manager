@@ -41,7 +41,20 @@ npm start              # Starts Blockchain service on Port 4000
 # Remove all containers
 npm run clean
 ```
+### Accounts
+Every page and API route requires an account.
+* **Admins** are created with `Create Admin User` in Postman. They manage everything.
+* **Students** are created by admins in `Accounts`, one or many at a time. Each one gets a temporary password and a blockchain user with a unique ID in the selected blockchain. Students can deploy contracts and run every contract on their organization's channels, always as their own blockchain user.
+
+The names of contracts deployed by students start with their ID (e.g., `jdoe_asset`). Fabric identifies a contract by its name and the first character of its version, so deploy `2.0` after `1.0`, not `1.1`.
+
+To call the API from Postman or another program, create an access token in `My account` and send it as `Authorization: Bearer <token>`. In Postman, set it as the collection's `token` variable.
+
+### Run contract methods from the browser
+Log in, open a blockchain and go to its `Contracts` tab. New contracts are checked when you select their files: the form lists the functions found and reports problems before deploying (a quick check, not a security audit). Select a deployed contract to run its methods. Choose a method (admins also choose the blockchain user), then run a query (reads only) or submit a transaction (writes to the ledger).
+
 ### Use postman collection to interact with service
+* Set the collection's `token` variable to an access token from `My account`
 * Create a new admin user to operate BCM (`Create Admin User`, with your `SETUP_KEY` in the `Setup-Key` header)
 * Insert new sample transaction to ledger (`Insert Transaction`)
 * Query submitted transaction from ledger (`Evaluate Transaction`)

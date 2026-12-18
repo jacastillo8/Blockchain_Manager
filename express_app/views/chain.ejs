@@ -1,5 +1,5 @@
 <%- include('partials/header', { title: 'Blockchain', crumbs: [{ label: 'Blockchain' }] }) %>
-<div id="chain" data-bid="<%= bid %>" data-tab="<%= tab %>" data-admin="<%= Boolean(user && user.role === 'admin') %>">
+<div id="chain" data-bid="<%= bid %>" data-tab="<%= tab %>" data-admin="<%= user.role === 'admin' %>" data-me="<%= user.chain ? user.chain.enrollmentID : '' %>">
     <div class="page-head">
         <div>
             <h1 id="owner">Blockchain</h1>

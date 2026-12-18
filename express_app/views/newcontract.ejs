@@ -5,12 +5,13 @@
     <%# Fields must precede the files: the server needs the name to store the upload %>
     <div class="field">
         <label for="name">Name</label>
-        <input id="name" name="name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" aria-describedby="name-hint">
-        <small id="name-hint">Letters, digits, - and _</small>
+        <input id="name" name="name" required maxlength="64" pattern="[A-Za-z0-9]+([_\-][A-Za-z0-9]+)*" aria-describedby="name-hint">
+        <small id="name-hint">Letters and digits, with single - or _ between them.<% if (user.role !== 'admin' && user.chain) { %> Your ID is added in front, for example <%= user.chain.enrollmentID %>_asset.<% } %></small>
     </div>
     <div class="field">
         <label for="version">Version</label>
-        <input id="version" name="version" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="1.0">
+        <input id="version" name="version" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="1.0" aria-describedby="version-hint">
+        <small id="version-hint">To redeploy a contract, start the version with a different character: 2.0 after 1.0, not 1.1.</small>
     </div>
     <div class="field">
         <label for="channel">Channel</label>
@@ -19,8 +20,9 @@
     <div class="field">
         <label for="files">Contract files</label>
         <input type="file" id="files" name="files" accept=".js,.json" multiple required aria-describedby="files-hint">
-        <small id="files-hint">Select the contract's .js file and its package.json together</small>
+        <small id="files-hint">Select the contract's .js file and its package.json together. They are checked here before anything is deployed.</small>
     </div>
+    <div id="report" aria-live="polite"></div>
     <button type="submit" class="btn primary">Deploy contract</button>
 </form>
 <%- include('partials/footer', { script: 'newcontract.js' }) %>

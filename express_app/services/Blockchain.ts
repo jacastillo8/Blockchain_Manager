@@ -51,10 +51,21 @@ function extractContracts(channels: Channel[]) {
         let contracts = channel.contracts;
         for (let j=0; j < contracts.length; j++) {
             let contract: any = contracts[j];
-            parsedContracts.push(new Contract(channel.name, contract.name, contract.version, contract.belongsTo));
+            parsedContracts.push(new Contract(channel.name, contract.name, contract.version, contract.belongsTo, contract.owner));
         }
     }
     return parsedContracts;
+}
+
+// Contracts may return nothing or plain text. Neither means that the call failed
+function parseResult(buffer: Buffer) {
+    let text = buffer.toString();
+    if (text === '') return null;
+    try {
+        return JSON.parse(text);
+    } catch (err) {
+        return text;
+    }
 }
 
 async function getPythonEnv() {
@@ -222,10 +233,11 @@ export class Blockchain {
         }
     }
 
-    async installContract(channel: string, name: string, version: string, belongsTo: string) {
+    async installContract(channel: string, name: string, version: string, belongsTo: string = '') {
         let contract = new Contract(channel, name, version, belongsTo);
+        let known = this._contracts.some(c => c.id === contract.id);
         let cid: string = '';
-        if (containsObject(contract, this._contracts) && this._built) {
+        if (known && this._built) {
             throw new Error('Contract already installed.');
         }
         else {
@@ -258,11 +270,15 @@ export class Blockchain {
                 logger.info(`function: Blockchain.installContract     command:    ${python} ${scriptPath} ${args.join(' ')}`);
                 result = await run(python, [scriptPath, ...args]);
             }
-            if (result.stdout === "") cid = contract.id;
-            // Check response code - changes from 0 to 1
-            else throw Error('Chaincode not deployed due to errors. See docker logs <peer> for more details');
+            // The script prints Fabric's errors and still exits with 0
+            if (result.code === 0 && result.stdout === "") cid = contract.id;
+            else {
+                let details = `${result.stdout}\n${result.stderr}`.trim();
+                logger.error(`function: Blockchain.installContract     contract: ${name} ${version} error: ${details}`);
+                throw Error(`The contract was not deployed. Fabric may keep the failed version, so try again with a new one (e.g., 2.0 after 1.0). ${details.slice(-1500)}`);
+            }
         }
-        if (!containsObject(contract, this._contracts)) this._contracts.push(contract);
+        if (!known) this._contracts.push(contract);
         // Wait for CC instantiation to complete
         return { cid };
     }
@@ -294,7 +310,7 @@ export class Blockchain {
             const { contract, gateway } = await prepareEndpoint(endpoint, this._owner);
             let buffer = await contract.evaluateTransaction(message.method, JSON.stringify(message.args), JSON.stringify(message.data));
             await gateway.disconnect();
-            if (json) return JSON.parse(buffer.toString());
+            if (json) return parseResult(buffer);
             else return buffer;
         } catch (err: any) {
             throw Error(err.message);
@@ -307,7 +323,7 @@ export class Blockchain {
             const { contract, gateway } = await prepareEndpoint(endpoint, this._owner);
             let buffer = await contract.submitTransaction(message.method, JSON.stringify(message.args), JSON.stringify(message.data));
             await gateway.disconnect();
-            if (json) return JSON.parse(buffer.toString());
+            if (json) return parseResult(buffer);
             else return buffer;
         } catch (err: any) {
             throw Error(err.message);

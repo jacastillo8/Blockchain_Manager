@@ -4,7 +4,7 @@ const RULES = {
     owner: [/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/, 'Owner must be 1-32 letters, digits, "-" or "_", starting with a letter or digit'],
     orgName: [/^[A-Za-z0-9][\w .&'-]{0,63}$/, 'Organization names must be 1-64 letters, digits, spaces or . _ & \' -, starting with a letter or digit'],
     channel: [/^[A-Za-z][A-Za-z0-9.-]{0,63}$/, 'Channel names must be 1-64 letters, digits, "." or "-", starting with a letter'],
-    contract: [/^[A-Za-z0-9][\w-]{0,63}$/, 'Contract name must be 1-64 letters, digits, "-" or "_", starting with a letter or digit'],
+    contract: [/^(?=.{1,64}$)[A-Za-z0-9]+([-_][A-Za-z0-9]+)*$/, 'Contract name must be up to 64 letters and digits, with single "-" or "_" between them'],
     version: [/^[A-Za-z0-9][\w.-]{0,31}$/, 'Contract version must be 1-32 letters, digits, ".", "-" or "_", starting with a letter or digit'],
     user: [/^[A-Za-z0-9][\w.@-]{0,63}$/, 'User name must be 1-64 letters, digits or . _ @ -, starting with a letter or digit'],
     department: [/^[A-Za-z0-9][\w -]{0,63}$/, 'Department must be 1-64 letters, digits, spaces, "-" or "_", starting with a letter or digit'],
@@ -33,6 +33,7 @@ function validateContract(contract) {
 
 function validateUser(name, department) {
     check('user', name);
+    if (name.toLowerCase() === 'admin') throw badRequest('"admin" is reserved for the certificate authority');
     check('department', department);
 }
 

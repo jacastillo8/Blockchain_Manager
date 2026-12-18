@@ -1,0 +1,41 @@
+<%- include('partials/header', { title: 'My account' }) %>
+<div class="page-head">
+    <div>
+        <h1>My account</h1>
+        <p class="muted"><%= user.username %><% if (user.chain) { %>, blockchain user <strong><%= user.chain.enrollmentID %></strong> in <%= user.chain.org %><% } %></p>
+    </div>
+</div>
+<% if (user.mustChangePassword) { %><div class="notice">Choose your own password to continue.</div><% } %>
+<div class="console">
+    <form id="password-form" class="form" method="post" data-first="<%= user.mustChangePassword %>">
+        <h2>Change password</h2>
+        <input type="text" value="<%= user.username %>" autocomplete="username" hidden>
+        <div class="field">
+            <label for="current">Current password</label>
+            <input type="password" id="current" name="current" autocomplete="current-password" required>
+        </div>
+        <div class="field">
+            <label for="password">New password</label>
+            <input type="password" id="password" name="password" autocomplete="new-password" required minlength="<%= minPassword %>" maxlength="72" aria-describedby="password-hint">
+            <small id="password-hint">At least <%= minPassword %> characters</small>
+        </div>
+        <div class="field">
+            <label for="repeat">Repeat new password</label>
+            <input type="password" id="repeat" autocomplete="new-password" required>
+        </div>
+        <button type="submit" class="btn primary">Change password</button>
+    </form>
+    <% if (!user.mustChangePassword) { %>
+    <section aria-labelledby="tokens-title">
+        <h2 id="tokens-title">Access tokens</h2>
+        <p class="muted">Use a token to call the API from Postman or your own programs. Anyone who has it can act as you.</p>
+        <form id="token-form" class="toolbar">
+            <input id="token-name" aria-label="Token name" placeholder="Token name, for example Postman" maxlength="40" required>
+            <button type="submit" class="btn">Create token</button>
+        </form>
+        <div id="new-token" aria-live="polite"></div>
+        <div id="tokens"></div>
+    </section>
+    <% } %>
+</div>
+<%- include('partials/footer', { script: 'account.js' }) %>

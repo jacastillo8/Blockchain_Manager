@@ -14,7 +14,8 @@ export class Contract {
     public id: string;
     public belongsTo: string;
 
-    constructor(public channel: string, public name: string, public version: string, belongsTo: string) {
+    // `owner` is the blockchain user who deployed it. It is unset for contracts deployed by admins
+    constructor(public channel: string, public name: string, public version: string, belongsTo: string, public owner?: string) {
         this.belongsTo = belongsTo || "All";
         this.id = hash({ name: this.name, version: this.version, channel: this.channel, 
             belongsTo: this.belongsTo });

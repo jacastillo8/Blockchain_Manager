@@ -1,0 +1,28 @@
+<%- include('partials/header', { title: 'Accounts', crumbs: [{ label: 'Accounts' }] }) %>
+<div class="page-head"><h1>Accounts</h1></div>
+<form id="add" class="form wide">
+    <h2>Add students</h2>
+    <div class="field">
+        <label for="emails">Email addresses</label>
+        <textarea id="emails" rows="4" required spellcheck="false" aria-describedby="emails-hint"></textarea>
+        <small id="emails-hint">One per line, or separated by commas. Each student also gets a blockchain user. To link an existing student again after their blockchain was removed, enter their email here.</small>
+    </div>
+    <div class="grid">
+        <div class="field">
+            <label for="bid">Blockchain</label>
+            <select id="bid" required></select>
+        </div>
+        <div class="field">
+            <label for="org">Organization</label>
+            <select id="org" required></select>
+        </div>
+        <div class="field">
+            <label for="department">Department</label>
+            <input id="department" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_ \-]*" value="Students">
+        </div>
+    </div>
+    <button type="submit" class="btn primary">Add students</button>
+</form>
+<div id="created" aria-live="polite"></div>
+<div id="list"></div>
+<%- include('partials/footer', { script: 'accounts.js' }) %>
