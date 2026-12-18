@@ -46,7 +46,8 @@ export async function appendNewChainUser(client: Client, bid: string) {
 }
 
 export async function appendNewChainContract(contract: any, bid: string) {
-    let data = { name: contract.name, version: contract.version };
+    let data: any = { name: contract.name, version: contract.version };
+    if (contract.owner) data.owner = contract.owner;
     let filter = { 'id': bid, 'channels.name': contract.channel };
     let request = { $addToSet: { 'channels.$.contracts': data }};
     await Chain.updateOne(filter, request).exec();

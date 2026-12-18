@@ -1,6 +1,6 @@
 'use strict';
 
-const { bid, tab, admin } = document.getElementById('chain').dataset;
+const { bid, tab, admin, me } = document.getElementById('chain').dataset;
 const isAdmin = admin === 'true';
 const panel = document.getElementById('panel');
 const actions = document.getElementById('actions');
@@ -54,16 +54,17 @@ const PANELS = {
     async contracts(chain) {
         const contracts = await api(apiUrl(bid, 'contracts'));
         const table = tableView(contracts, [
-            { label: 'Contract', value: c => isAdmin && chain.status ? el('a', { href: pageUrl('/contract', { bid, cid: c.id }) }, c.name) : c.name },
+            { label: 'Contract', value: c => chain.status ? el('a', { href: pageUrl('/contract', { bid, cid: c.id }) }, c.name) : c.name },
             { label: 'Version', value: c => c.version },
+            { label: 'Deployed by', value: c => c.owner ? (c.owner === me ? `${c.owner} (you)` : c.owner) : 'Admin' },
             { label: 'Channel', value: c => c.channel },
             { label: 'Contract ID (cid)', value: c => el('span', { class: 'mono' }, c.id) }
         ], {
             empty: chain.status ? 'No contracts deployed yet.' : 'No contracts yet. Build the blockchain before deploying one.',
-            filter: c => `${c.name} ${c.channel}`,
-            placeholder: 'Search by contract or channel'
+            filter: c => `${c.name} ${c.channel} ${c.owner || 'Admin'}`,
+            placeholder: 'Search by contract, channel or user'
         });
-        const add = isAdmin && chain.status &&
+        const add = chain.status &&
             el('div', { class: 'toolbar' }, el('a', { class: 'btn primary', href: pageUrl('/newcontract', { bid }) }, 'New contract'));
         return el('div', {}, add, table);
     }

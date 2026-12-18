@@ -72,7 +72,7 @@ router.get('/:bid/:cid/:method', async function(req, res) {
         mean: stats.mean(delays),
         stDev: stats.standardDeviation(delays)
     }
-    logger.info(`GET    /metrics/:bid/:cid/:method  user: ${req.session.user.username}  bid: ${bid} cid: ${cid} method: ${method}`);
+    logger.info(`GET    /metrics/:bid/:cid/:method  user: ${req.user.username}  bid: ${bid} cid: ${cid} method: ${method}`);
     res.json({ metrics, data: documents });
     return
 });

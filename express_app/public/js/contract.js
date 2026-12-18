@@ -57,15 +57,8 @@ form.addEventListener('submit', async event => {
     }
 });
 
-renderInto(state, async () => {
-    const [chain, contracts] = await Promise.all([api(apiUrl(bid)), api(apiUrl(bid, 'contracts'))]);
-    const contract = contracts.find(c => c.id === cid);
-    if (!contract) throw new Error('This contract is not deployed on the blockchain.');
-    field('contract-name').textContent = contract.name;
-    field('contract-info').textContent = `Version ${contract.version} on channel ${contract.channel}`;
-    document.title = `BCM: ${contract.name}`;
-    if (!chain.status) return stateBox('Build the blockchain before running its contracts.');
-
+// Lets admins pick a user, or returns a message when there is nobody to pick
+function fillRequestors(chain, contract) {
     // Only members of the contract's channel can call it
     const members = chain.channels.find(c => c.name === contract.channel).orgs;
     const orgs = chain.orgs.filter(o => members.includes(o.name) && ['All', o.name].includes(contract.belongsTo));
@@ -75,6 +68,22 @@ renderInto(state, async () => {
     }
     field('requestor').replaceChildren(...orgs.filter(o => o.users.length > 0).map(o =>
         el('optgroup', { label: o.name }, o.users.map(u => el('option', { value: u.enrollmentID }, u.enrollmentID)))));
+    return null;
+}
+
+renderInto(state, async () => {
+    const [chain, contracts] = await Promise.all([api(apiUrl(bid)), api(apiUrl(bid, 'contracts'))]);
+    const contract = contracts.find(c => c.id === cid);
+    if (!contract) throw new Error('This contract is not deployed on the blockchain.');
+    field('contract-name').textContent = contract.name;
+    field('contract-info').textContent = `Version ${contract.version} on channel ${contract.channel}`;
+    document.title = `BCM: ${contract.name}`;
+    if (!chain.status) return stateBox('Build the blockchain before running its contracts.');
+
+    if (field('requestor').tagName === 'SELECT') {
+        const noUsers = fillRequestors(chain, contract);
+        if (noUsers) return noUsers;
+    }
 
     const methods = await api(apiUrl(bid, 'contracts', cid, 'methods')).catch(() => []);
     field('methods').replaceChildren(...methods.map(m => el('option', { value: m })));

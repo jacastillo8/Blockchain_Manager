@@ -142,3 +142,13 @@ async function downloadJson(url, filename) {
 const chainState = chain => chain.building ? 'building' : (chain.status ? 'active' : 'inactive');
 const STATE_LABELS = { active: 'Active', inactive: 'Not built', building: 'Building' };
 const stateBadge = chain => el('span', { class: `badge ${chainState(chain)}` }, STATE_LABELS[chainState(chain)]);
+
+// The clipboard API only exists on HTTPS and localhost
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        toast('Copied');
+    } catch (err) {
+        toast('Could not copy automatically. Select the text and copy it.', 'error');
+    }
+}

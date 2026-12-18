@@ -11,8 +11,13 @@
 <div id="console" class="console" hidden>
     <form id="call" class="form">
         <div class="field">
+            <% if (user.role === 'admin') { %>
             <label for="requestor">Run as</label>
             <select id="requestor" required></select>
+            <% } else { %>
+            <label for="requestor">Running as</label>
+            <input id="requestor" value="<%= user.chain ? user.chain.enrollmentID : '' %>" readonly>
+            <% } %>
         </div>
         <div class="field">
             <label for="method">Method</label>

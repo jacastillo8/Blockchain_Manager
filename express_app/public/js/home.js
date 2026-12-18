@@ -15,7 +15,7 @@ async function loadChains() {
         { label: 'Channels', value: c => c.channels.length },
         { label: 'Blockchain ID (bid)', value: c => el('span', { class: 'mono' }, c.id) }
     ], {
-        empty: 'No blockchains yet. An admin can create the first one.',
+        empty: 'No blockchains yet. Create the first one with "New blockchain".',
         filter: c => `${c.owner} ${c.id}`,
         placeholder: 'Search by owner or ID'
     });

@@ -49,11 +49,9 @@ app.use(session({
     cookie: { secure: false, sameSite: 'lax' } // In production, set secure: true if using https
 }));
 
-// Middleware to make user available to all views
-app.use((req: any, res: any, next: any) => {
-    res.locals.user = req.session.user; // Makes the logged-in user available in views
-    next();
-});
+// Identifies the user behind each request, for routes and views
+const auth = require('./routes/auth');
+app.use(auth.loadUser);
 
 app.use(function (req: any, res: any, next: any) {
     //Enabling CORS
@@ -66,11 +64,20 @@ app.use(function (req: any, res: any, next: any) {
 const api = require('./routes/api');
 const front = require('./routes/front');
 const metrics = require('./routes/metrics');
-const auth = require('./routes/auth');
+const accounts = require('./routes/accounts');
 app.use('/api', api);
 app.use('/', front);
 app.use('/metrics', metrics);
+app.use('/auth/accounts', accounts);
 app.use('/auth', auth);
+
+// Last resort for errors in page and account routes
+app.use(function(err: any, req: any, res: any, next: any) {
+    const status = err.status || 500;
+    logger.error(`${req.method}   ${req.originalUrl}  status: ${status} error: ${err.message}`);
+    if (res.headersSent) return next(err);
+    res.status(status).json({ message: status < 500 ? err.message : 'Internal error' });
+});
 
 let port = process.env.PORT;
 app.listen(port, function() {
