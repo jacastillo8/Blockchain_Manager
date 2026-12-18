@@ -1,111 +1,26 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BCM: New Contract</title>
-    <link rel="shortcut icon" href="data:image/x-icon;,"type="image/x-icon">
-    <link rel="stylesheet" href="/styles.css" type="text/css"> <!-- Link to your CSS file -->
-    <style>
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr); /* Four columns in total */
-            gap: 10px; /* Spacing between grid items */
-            max-width: 800px;
-            margin: auto;
-        }
-        label {
-            grid-column: span 1; /* Each label occupies one column */
-            text-align: right;
-        }
-        input {
-            margin-bottom: 10px; 
-            padding: 5px;
-            grid-column: span 1; /* Each input field occupies one column */
-        }
-        button {
-            width: 90%; /* Full width of the grid */
-            cursor: pointer;
-            padding: 5px 10px;
-            background-color: #0f41e4ad;
-            color: #fff;
-            border: none;
-            border-radius: 4px;
-        }
-        #btn:disabled {
-            background-color: #666;
-        }
-        .title-container {
-            height: 80px;
-        }
-    </style>
-</head>
-<body>
-    <header>
-        <!-- Your header content goes here -->
-        <h1>Blockchain Manager</h1>
-        <%- include('partials/navbar', { user: user }) %>
-    </header>
-
-    <div class="content-container">
-        <main>
-            <!-- Your main content goes here -->
-            <div class="title-container">
-                <h2><strong>New Smart Contract Form</strong></h2>
-            </div>
-            <form id="contract" class="form-grid" enctype="multipart/form-data">
-                <label for="name">Name:</label>
-                <input type="text" id="name" name="name" required>
-
-                <label for="version">Version:</label>
-                <input type="text" id="version" name="version" required>
-
-                <label for="channel">Channel:</label>
-                <input type="text" id="channel" name="channel" value=<%= chid %> readonly>
-
-                <label for="files">Choose a file:</label>
-                <input type="file" id="files" name="files" multiple required>
-            </form>
-            <br>
-            <button type="button" id="btn">Create</button>
-            
-        </main>
+<%- include('partials/header', { title: 'New contract', crumbs: [
+    { label: 'Contracts', href: chainUrl(bid, 'contracts') }, { label: 'New contract' }] }) %>
+<form id="contract" class="form" data-bid="<%= bid %>" data-channel="<%= chid %>">
+    <h1>New contract</h1>
+    <%# Fields must precede the files: the server needs the name to store the upload %>
+    <div class="field">
+        <label for="name">Name</label>
+        <input id="name" name="name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" aria-describedby="name-hint">
+        <small id="name-hint">Letters, digits, - and _</small>
     </div>
-
-    <script>
-        function resetForms() {
-            Array.from(document.forms).forEach( f => {
-                f.reset();
-            });
-        }
-        const id = <%- JSON.stringify(bid) %>;
-        const chid = <%- JSON.stringify(chid) %>;
-        const btn = document.getElementById('btn');
-        btn.addEventListener('click', async () => {
-            const form = document.getElementById('contract');
-            const inputs = Array.from(form.querySelectorAll('input'));
-            const formData = new FormData(form);
-            const contract = {};
-            for (let i=0; i<inputs.length; i++) {
-                if (inputs[i].value === '') {
-                    alert(`Field "${inputs[i].name}" should not be empty`);
-                    return;
-                }
-                contract[inputs[i].name] = inputs[i].value;
-            }
-            btn.disabled = true;
-            const response = await fetch(`/api/${id}/contracts`, {
-                method: 'POST',
-                body: formData
-            });
-            let data = await response.json();
-            if (data.message !== undefined) {
-                alert(data.message);
-            }
-            window.location.href = `/contracts/?bid=${id}&chid=${chid}`;
-        })
-    </script>
-
-    <%- include('partials/footer') %>
-</body>
-</html>
+    <div class="field">
+        <label for="version">Version</label>
+        <input id="version" name="version" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="1.0">
+    </div>
+    <div class="field">
+        <label for="channel">Channel</label>
+        <select id="channel" name="channel" required></select>
+    </div>
+    <div class="field">
+        <label for="files">Contract files</label>
+        <input type="file" id="files" name="files" accept=".js,.json" multiple required aria-describedby="files-hint">
+        <small id="files-hint">Select the contract's .js file and its package.json together</small>
+    </div>
+    <button type="submit" class="btn primary">Deploy contract</button>
+</form>
+<%- include('partials/footer', { script: 'newcontract.js' }) %>

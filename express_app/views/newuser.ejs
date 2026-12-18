@@ -1,109 +1,23 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BCM: New User</title>
-    <link rel="shortcut icon" href="data:image/x-icon;,"type="image/x-icon">
-    <link rel="stylesheet" href="/styles.css" type="text/css"> <!-- Link to your CSS file -->
-    <style>
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr); /* Four columns in total */
-            gap: 10px; /* Spacing between grid items */
-            max-width: 800px;
-            margin: auto;
-        }
-        label {
-            grid-column: span 1; /* Each label occupies one column */
-            text-align: right;
-        }
-        input {
-            margin-bottom: 10px; 
-            padding: 5px;
-            grid-column: span 1; /* Each input field occupies one column */
-        }
-        button {
-            width: 90%; /* Full width of the grid */
-            cursor: pointer;
-            padding: 5px 10px;
-            background-color: #0f41e4ad;
-            color: #fff;
-            border: none;
-            border-radius: 4px;
-        }
-        .title-container {
-            height: 80px;
-        }
-    </style>
-</head>
-<body>
-    <header>
-        <!-- Your header content goes here -->
-        <h1>Blockchain Manager</h1>
-        <%- include('partials/navbar', { user: user }) %>
-    </header>
-
-    <div class="content-container">
-        <main>
-            <!-- Your main content goes here -->
-            <div class="title-container">
-                <h2><strong>New Blockchain User Form</strong></h2>
-            </div>
-            <form id="usr" class="form-grid">
-                <label for="name">Name:</label>
-                <input type="text" id="name" name="name">
-
-                <label for="org">Organization:</label>
-                <input type="text" id="org" name="org" value=<%=oname%> readonly>
-
-                <label for="department">Department:</label>
-                <input type="text" id="department" name="department" style="grid-column: span 3;">
-            </form>
-            <br>
-            <button type="button" id="btn">Create</button>
-            
-        </main>
+<%- include('partials/header', { title: 'New user', crumbs: [
+    { label: 'Organizations', href: chainUrl(bid, 'organizations') },
+    { label: oname, href: `/users?${new URLSearchParams({ bid, oname })}` },
+    { label: 'New user' }] }) %>
+<form id="user" class="form" data-bid="<%= bid %>">
+    <h1>New user</h1>
+    <div class="field">
+        <label for="org">Organization</label>
+        <input id="org" name="org" value="<%= oname %>" readonly>
     </div>
-
-    <script>
-        function resetForms() {
-            Array.from(document.forms).forEach( f => {
-                f.reset();
-            });
-        }
-        const id = <%- JSON.stringify(bid) %>;
-        const oname = <%- JSON.stringify(oname) %>;
-        const btn = document.getElementById('btn');
-        const form = document.getElementById('usr');
-        btn.addEventListener('click', async () => {
-            const inputs = Array.from(form.querySelectorAll('input'));
-            const user = {};
-            for (let i=0; i<inputs.length; i++) {
-                if (inputs[i].value === '') {
-                    alert(`Field "${inputs[i].name}" should not be empty`);
-                    return;
-                }
-                user[inputs[i].name] = inputs[i].value;
-            }
-            const response = await fetch(`/api/${id}/users`, {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(user)
-            });
-            let data = await response.json();
-            if (data.message !== undefined) {
-                alert(data.message);
-                resetForms();
-                return;
-            }
-            window.location.href = `/users/?bid=${id}&oname=${oname}`;
-        })
-    </script>
-
-    <%- include('partials/footer') %>
-</body>
-</html>
+    <div class="field">
+        <label for="name">Name</label>
+        <input id="name" name="name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.@\-]*" aria-describedby="name-hint">
+        <small id="name-hint">Letters, digits and . _ @ - with no spaces</small>
+    </div>
+    <div class="field">
+        <label for="department">Department</label>
+        <input id="department" name="department" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_ \-]*" aria-describedby="department-hint">
+        <small id="department-hint">Letters, digits, spaces, - and _</small>
+    </div>
+    <button type="submit" class="btn primary">Create user</button>
+</form>
+<%- include('partials/footer', { script: 'newuser.js' }) %>

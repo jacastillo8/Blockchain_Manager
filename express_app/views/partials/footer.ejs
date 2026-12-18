@@ -1,7 +1,13 @@
-<footer>
-    <!-- Your footer content goes here -->
-    <div>
-        <i class="fab fa-github"></i> <a href="https://github.com/jacastillo8/Blockchain_Manager" style="color: #ccc; margin-right: 50px;">Blockchain Manager (BCM)</a>
-        <i class="fas fa-envelope"></i> <a href="mailto:jorge.a.castillo01@utrgv.edu" style="color: #ccc;">jorge.a.castillo01@utrgv.edu</a>
-    </div>
-</footer>
+<%# Closes every page. Locals: script (optional page script in public/js) %>
+    </main>
+    <footer class="site-footer">
+        <div class="wrap">
+            <a href="https://github.com/jacastillo8/Blockchain_Manager">Blockchain Manager (BCM)</a>
+            <a href="mailto:jorge.a.castillo01@utrgv.edu">jorge.a.castillo01@utrgv.edu</a>
+        </div>
+    </footer>
+    <div id="toasts" role="status" aria-live="polite"></div>
+    <script src="/js/ui.js"></script>
+    <% if (locals.script) { %><script src="/js/<%= script %>"></script><% } %>
+</body>
+</html>
