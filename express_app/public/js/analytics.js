@@ -182,7 +182,8 @@ function chart({ title, note, type, series, points, format, formatTick = format,
 
     return el('section', { class: 'card' },
         el('h2', {}, title), note && el('p', { class: 'muted' }, note),
-        series.length > 1 && el('div', { class: 'legend' }, series.map(s =>
+        // Left empty for a single series, so that charts side by side line up
+        el('div', { class: 'legend' }, series.length > 1 && series.map(s =>
             el('span', {}, el('span', { class: stacked ? 'key-box' : 'key-line', style: `background: ${s.color}` }), s.name))),
         plot, live,
         el('details', {}, el('summary', {}, 'Show as a table'), tableView(points, [
