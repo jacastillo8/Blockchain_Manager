@@ -28,6 +28,7 @@ This repository contains the source code to build and operate a Hyperledger Fabr
     cd express_app
     npm install
     ```
+1. Copy `express_app/.env.example` to `express_app/.env` and set `SECRET_KEY` (signs sessions) and `SETUP_KEY` (required to create admin users) to long random values. Do not commit this file.
 1. Navigate to `blockchain_base/bin` and check that binaries are executables.
     1. Otherwise run `sudo chmod +x *` inside the desired architecture (i.e., arm or vanilla) to update permissions to desired binaries
 1. You are now ready to create your first blockchain.
@@ -41,7 +42,7 @@ npm start              # Starts Blockchain service on Port 4000
 npm run clean
 ```
 ### Use postman collection to interact with service
-* Create a new admin user to operate BCM (`Create Admin User`)
+* Create a new admin user to operate BCM (`Create Admin User`, with your `SETUP_KEY` in the `Setup-Key` header)
 * Insert new sample transaction to ledger (`Insert Transaction`)
 * Query submitted transaction from ledger (`Evaluate Transaction`)
 

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const hash = require('object-hash');
-const { exec } = require('child_process');
+const { spawn } = require('child_process');
 
 import { Wallets, Gateway, DefaultEventHandlerStrategies, DefaultQueryHandlerStrategies } from "fabric-network";
 import { Client, Organization } from "./factories";
@@ -66,37 +66,26 @@ export function removeBCFiles(owner: string) {
     }
 }
 
-export function shell(cmd: string) {
-    if (typeof cmd !== 'string') return Promise.reject('Command is not string');
-    else {
-        const command = cmd.replace(/\s*[\n\r]+\s*/g, ' ');
-
+// Runs a program without a shell, so arguments are never interpreted as commands
+export function run(file: string, args: string[]): Promise<{ code: number, stdout: string, stderr: string }> {
+    return new Promise(function(resolve) {
+        const child = spawn(file, args);
         let stdout = '';
         let stderr = '';
 
-        return new Promise(function(resolve, reject) {
-            const process = exec(command);
+        child.stdout.setEncoding('utf8');
+        child.stderr.setEncoding('utf8');
+        child.stdout.on('data', function(data: string) { stdout += data; });
+        child.stderr.on('data', function(data: string) { stderr += data; });
 
-            process.stdout.setEncoding('utf8');
-            process.stderr.setEncoding('utf8');
-
-            process.stdout.on('data', function(data: any) {
-                stdout += data.toString();
-            });
-            process.stderr.on('data', function(data: any) {
-                stderr += data.toString();
-            });
-
-            process.on('error', function(error: any) {
-                let result = {error: error, stdout: stdout, stderr: stderr};
-                reject(result);
-            });
-            process.on('close', function(code: any) {
-                let result = {code: code, stdout: stdout, stderr: stderr};
-                resolve(result);
-            });
+        // Emitted when the program cannot be started (e.g., it is not installed)
+        child.on('error', function(error: Error) {
+            resolve({ code: 127, stdout, stderr: stderr + error.message });
         });
-    }
+        child.on('close', function(code: number | null) {
+            resolve({ code: code === null ? 1 : code, stdout, stderr });
+        });
+    });
 }
 
 export function containsObject(obj: Object, list: Object[]) {

@@ -121,7 +121,7 @@
 							},
 							{
 								"key": "Setup-Key",
-								"value": "secret_for_admins",
+								"value": "<SETUP_KEY from express_app/.env>",
 								"type": "text"
 							}
 						],

@@ -5,7 +5,7 @@ import { Admin, Client, Contract, Organization } from "./utils/factories";
 import { BlockStructure, Channel, Endpoint, Message } from "./utils/interfaces";
 const logger = require("./utils/logger");
 
-const { shell, containsObject, isDuplicate, prepareEndpoint, wait,
+const { run, containsObject, isDuplicate, prepareEndpoint, wait,
         isUsernameExists, removeBCFiles } = require('./utils/misc');
 
 /*function extractPeers(organizations) {
@@ -59,7 +59,7 @@ function extractContracts(channels: Channel[]) {
 
 async function getPythonEnv() {
     let python = 'python';
-    let pythonVersion = await shell(`${python} -c "import platform; print(platform.python_version())"`);
+    let pythonVersion = await run(python, ['-c', 'import platform; print(platform.python_version())']);
     if (pythonVersion.stdout[0] !== '3') python = 'python3';
     return python;
 }
@@ -145,15 +145,18 @@ export class Blockchain {
                     let orgIDs = matchingOrgs.map(o => o.id.slice(3));
                     return orgIDs.join(',')
                 });
-                let blockParams = `--block ${this._block.timeout} ${this._block.batch_size.max_messages} ${this._block.batch_size.max_bytes}`;
-                let args = `-O ${orgs} -p ${peers} -u 1 -o ${Number(this._orderers) - 1} -d ${this._owner.toLowerCase()} -n ${this._owner.toLowerCase()} -C ${channelNames.join(' ')} -c ${consortiums.join(' ')} ${blockParams} --folder bc_${this._owner.toLowerCase()}`;
-                logger.info(`function: Blockchain.build     command:    ${python} ${scriptPath} ${args}`);
-                let result = await shell(`${python} ${scriptPath} ${args}`);
+                let domain = this._owner.toLowerCase();
+                let args = ['-O', `${orgs}`, '-p', `${peers}`, '-u', '1', '-o', `${Number(this._orderers) - 1}`, '-d', domain, '-n', domain,
+                    '-C', ...channelNames, '-c', ...consortiums,
+                    '--block', this._block.timeout, `${this._block.batch_size.max_messages}`, this._block.batch_size.max_bytes,
+                    '--folder', `bc_${domain}`];
+                logger.info(`function: Blockchain.build     command:    ${python} ${scriptPath} ${args.join(' ')}`);
+                let result = await run(python, [scriptPath, ...args]);
                 if (result.code === 0) {
                     //let user = new Client('benchmark_user', this._organizations[0].name, 'Benchmark');
                     //this._users.push(user);
                     this._users.forEach(function(this: Blockchain, user: Client) {
-                        this.enroll(user);
+                        this.enroll(user).catch(function() {}); // already logged by enroll
                     }, this);
                     for (let i = 0; i < this._contracts.length; i++) {
                         let contract = this._contracts[i];
@@ -169,7 +172,7 @@ export class Blockchain {
                     //this._users.pop();
                     this._built = true;
                 } else {
-                    throw Error(JSON.stringify(result.stderr));
+                    throw Error(result.stderr.trim() || 'Build script failed. See the server log for details');
                 }
             } 
             return this.info
@@ -185,10 +188,10 @@ export class Blockchain {
         try {
             let python = await getPythonEnv();
             let scriptPath = 'scripts/remove_fabric.py';
-            let args = `-t ${this._owner}`;
-            logger.info(`function: Blockchain.clean     command:    ${python} ${scriptPath} ${args}`);
-            let result = await shell(`${python} ${scriptPath} ${args}`);
-            if (result.code === 1) throw new Error(`Unable to remove containers: ${result.stderr}`);
+            let args = ['-t', this._owner];
+            logger.info(`function: Blockchain.clean     command:    ${python} ${scriptPath} ${args.join(' ')}`);
+            let result = await run(python, [scriptPath, ...args]);
+            if (result.code !== 0) throw new Error(`Unable to remove containers: ${result.stderr}`);
             if (!removeBCFiles(this._owner)) throw new Error("Unable to remove blockchain files");
             return true;
         } catch (err: any) {
@@ -213,6 +216,7 @@ export class Blockchain {
                     await enroll.client(client, adminIdentity, this._owner);
                 } catch (error) {
                     logger.error(`function: Blockchain.enroll   error: ${error}`);
+                    throw new Error('Unable to enroll user. See the server log for details');
                 }
             }
         }
@@ -243,14 +247,16 @@ export class Blockchain {
             
             let result: any;
             if (contract.belongsTo === "All") {
-                let args = `-O ${orgs} -p ${peers} -C ${channel} -c ${consortiums[index]} -d ${this._owner.toLowerCase()} -n ${name + version[0]} -v ${version} --folder bc_${this._owner}`;
-                logger.info(`function: Blockchain.installContract     command:    ${python} ${scriptPath} ${args}`);
-                result = await shell(`${python} ${scriptPath} ${args}`);
+                let args = ['-O', `${orgs}`, '-p', `${peers}`, '-C', channel, '-c', consortiums[index], '-d', this._owner.toLowerCase(),
+                    '-n', name + version[0], '-v', version, '--folder', `bc_${this._owner}`];
+                logger.info(`function: Blockchain.installContract     command:    ${python} ${scriptPath} ${args.join(' ')}`);
+                result = await run(python, [scriptPath, ...args]);
             } else {
                 let orgID = this._organizations.filter(entry => entry.name === belongsTo)[0].id;
-                let args = `-O ${orgs} -p ${peers} -C ${channel} -c ${consortiums[index]} -d ${this._owner.toLowerCase()} -n ${name + orgID.slice(-1)} -v ${version} -o ${orgID.slice(-1)} --folder bc_${this._owner}`;
-                logger.info(`function: Blockchain.installContract     command:    ${python} ${scriptPath} ${args}`);
-                result = await shell(`${python} ${scriptPath} ${args}`);
+                let args = ['-O', `${orgs}`, '-p', `${peers}`, '-C', channel, '-c', consortiums[index], '-d', this._owner.toLowerCase(),
+                    '-n', name + orgID.slice(-1), '-v', version, '-o', orgID.slice(-1), '--folder', `bc_${this._owner}`];
+                logger.info(`function: Blockchain.installContract     command:    ${python} ${scriptPath} ${args.join(' ')}`);
+                result = await run(python, [scriptPath, ...args]);
             }
             if (result.stdout === "") cid = contract.id;
             // Check response code - changes from 0 to 1
@@ -274,16 +280,12 @@ export class Blockchain {
             let orgIDs = matchingOrgs.map(o => o.id.slice(3));
             return orgIDs.join(',')
         });
-        let contracts = ''
-        for (let i=0; i<this._contracts.length; i++) {
-            let obj = { id: this._contracts[i].name, version: this._contracts[i].version };
-            contracts += `${obj.id},${obj.version} `;
-        }
+        let contracts = this._contracts.map(c => `${c.name},${c.version}`);
         let scriptPath = 'scripts/build_caliper.py';
-        let args = `-O ${orgs} -p ${peers} -C ${channel} ${index + 1} -c ${consortiums[index]} -o ${this._orderers} -d ${this._owner.toLowerCase()}`;
-        args += ` --contracts ${contracts}`;
-        logger.info(`function: Blockchain.buildCaliper     command:    ${python} ${scriptPath} ${args}`);
-        let result = await shell(`${python} ${scriptPath} ${args}`);
+        let args = ['-O', `${orgs}`, '-p', `${peers}`, '-C', channel, `${index + 1}`, '-c', consortiums[index],
+            '-o', `${this._orderers}`, '-d', this._owner.toLowerCase(), '--contracts', ...contracts];
+        logger.info(`function: Blockchain.buildCaliper     command:    ${python} ${scriptPath} ${args.join(' ')}`);
+        let result = await run(python, [scriptPath, ...args]);
         if (result.code !== 0) throw Error(`Caliper Instantiation Failed with Error: ${result.stderr}`);
     }
 

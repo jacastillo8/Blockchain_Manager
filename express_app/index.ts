@@ -46,7 +46,7 @@ app.use(session({
     secret: process.env.SECRET_KEY, // Store session secret in .env
     resave: false,                      // Don't save session if unmodified
     saveUninitialized: true,            // Save new sessions
-    cookie: { secure: false }           // In production, set secure: true if using https
+    cookie: { secure: false, sameSite: 'lax' } // In production, set secure: true if using https
 }));
 
 // Middleware to make user available to all views

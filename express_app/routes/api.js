@@ -12,11 +12,15 @@ const { storeChainId, updateChainId, appendNewChainUser,
     generateChainId, searchChainId, appendNewChainContract, 
     updateChainBenchmark, appendNewChannel, removeChainId } = require('../services/ChainModel');
 
+const { validateChain, validateChannel, validateContract, validateUser, badRequest } = require('../services/utils/validate');
 const { authenticateSession, isAdmin } = require('./auth');
 
 const MAX_CHUNK_SIZE = 28; // MB - FUTURE: PROVIDED IN UTILS
 
 const router = express.Router();
+
+// Chains being built by this process. Builds take minutes, so pages need to see them
+const building = new Set();
 
 const storage = multer.diskStorage({
     destination: function(req, file, cb) {
@@ -39,8 +43,14 @@ const storage = multer.diskStorage({
 });
 
 const fileFilter = function(req, file, cb) {
+    // Runs before anything is written: the contract name becomes a folder name
+    try {
+        validateContract(req.body);
+    } catch (err) {
+        return cb(err);
+    }
     if (path.extname(file.originalname) === '.js' || path.extname(file.originalname) === '.json') cb(null, true);
-    else cb(new Error('Invalid File'), false);
+    else cb(badRequest('Only .js and .json files are allowed'));
 }
 
 const upload = multer({ 
@@ -115,7 +125,7 @@ function prepareEndpoint(req, res, next) {
 router.get('/', async function(req, res) {
     let chains = await Chain.find({});
     logger.info("GET    /api    status: 200");
-    res.status(200).json(chains);
+    res.status(200).json(chains.map(c => ({ ...c.toObject(), building: building.has(c.id) })));
 });
 
 router.post('*', isBodyEmpty);
@@ -123,11 +133,17 @@ router.all('/:bid*', checkChainId);
 
 router.post('/', authenticateSession, isAdmin, async function(req, res) {
     let body = req.body;
+    try {
+        validateChain(body);
+    } catch (err) {
+        logger.error(`POST  /api    user: ${req.session.user.username}  status: 400 error: ${err.message}`);
+        return res.status(400).json({ message: err.message });
+    }
     let bid = await generateChainId(body);
     if (bid !== null) {
         try {
             let bc = new Blockchain(body.orderers, body.orgs, body.owner, body.channels, body.status, body.block, body.benchmark);
-            storeChainId(bc.info, bid);
+            await storeChainId(bc.info, bid);
             logger.info(`POST   /api    user: ${req.session.user.username}  bid: ${bid} status: 201`);
             res.status(201).json({ bid });
         } catch (err) {
@@ -144,19 +160,25 @@ router.get('/:bid', async function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     logger.info(`GET    /api/:bid   bid: ${doc.id}  status: 200`);
-    res.json(bc.info);
+    res.json({ ...bc.info, building: building.has(doc.id) });
 });
 
 router.delete('/:bid', authenticateSession, isAdmin, async function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
+    if (building.has(doc.id)) return res.status(409).json({ message: 'Blockchain is being built. Wait until it finishes' });
     let status = await bc.clean();
     if (!status) {
         logger.error(`DELETE    /api/:bid   user: ${req.session.user.username}  bid: ${doc.id}  status: 500 error: Unable to remove Blockchain`);
-        res.status(500).json({});
+        res.status(500).json({ message: 'Unable to remove Blockchain. See the server log for details' });
         return;
     }
-    removeChainId(doc.id);
+    try {
+        await removeChainId(doc.id);
+    } catch (err) {
+        logger.error(`DELETE    /api/:bid   user: ${req.session.user.username}  bid: ${doc.id}  status: 500 error: ${err.message}`);
+        return res.status(500).json({ message: err.message });
+    }
     logger.info(`DELETE /api/:bid   user: ${req.session.user.username}  bid: ${doc.id}  status: 200`);
     res.json({});
 });
@@ -179,20 +201,28 @@ router.post('/:bid/channel', authenticateSession, isAdmin, async function(req, r
     let doc = res.locals.doc;
     let channel = req.body;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
-    // TODO - Instantiate channel with contracts
-    appendNewChannel(channel, doc.id);
+    try {
+        validateChannel(channel, doc.orgs.map(o => o.name));
+        // TODO - Instantiate channel with contracts
+        await appendNewChannel(channel, doc.id);
+    } catch (err) {
+        logger.error(`POST   /api/:bid/channel   user: ${req.session.user.username}   bid: ${doc.id}  status: ${err.status || 500} error: ${err.message}`);
+        return res.status(err.status || 500).json({ message: err.message });
+    }
     logger.info(`POST   /api/:bid/channel   user: ${req.session.user.username}   bid: ${doc.id}  status: 201`);
     res.status(201).json({});
 })
 
 router.get('/:bid/build', authenticateSession, isAdmin, async function(req, res) {
+    let doc = res.locals.doc;
+    if (building.has(doc.id)) return res.status(409).json({ message: 'Blockchain is already being built' });
+    building.add(doc.id);
     try {
-        let doc = res.locals.doc;
         if (!doc.status) {
             let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
             let info = await bc.build();
             if (info.status) {
-                updateChainId(doc.id, bc.contracts);
+                await updateChainId(doc.id, bc.contracts);
                 // TODO - create listeners
                 logger.info(`GET    /api/:bid/build user: ${req.session.user.username}   bid: ${doc.id}  status: 200`);
                 res.json({ status: info.status, contracts: info.contracts });
@@ -204,6 +234,8 @@ router.get('/:bid/build', authenticateSession, isAdmin, async function(req, res)
     } catch (err) {
         logger.error(`GET   /api/:bid/build user: ${req.session.user.username}   bid: ${req.params.bid}  status: 500 error: ${err.message}`);
         res.status(500).json({ message: err.message });
+    } finally {
+        building.delete(doc.id);
     }
 });
 
@@ -244,7 +276,8 @@ router.get('/:bid/config/:orgName', function(req, res) {
     res.status(400).json({ message: 'Connection Profile does not exists'})
 })
 
-router.get('/:bid/wallet/:userName/:orgName', function(req, res) {
+// Wallets hold private keys
+router.get('/:bid/wallet/:userName/:orgName', authenticateSession, isAdmin, function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     let enrolledOrgs = bc.info.orgs;
@@ -295,10 +328,11 @@ router.post('/:bid/users', authenticateSession, isAdmin, async function(req, res
         let index = translateUserOrg(doc, body);
         if (index > -1) {
             try {
+                validateUser(body.name, body.department);
                 body.org = doc.orgs[index].id;
                 let client = { enrollmentID: body.name, org: body.org, department: body.department, type: "client" };
                 await bc.enroll(client);
-                appendNewChainUser(client, doc.id);
+                await appendNewChainUser(client, doc.id);
                 logger.info(`POST   /api/:bid/users user: ${req.session.user.username}   bid: ${doc.id}  status: 201`);
                 res.status(201).json({});
             } catch (err) {
@@ -322,15 +356,16 @@ router.get('/:bid/contracts', function(req, res) {
     res.json(bc.contracts);
 });
 
-router.post('/:bid/contracts', addParams, upload.array('files', 2), async function(req, res) {
+router.post('/:bid/contracts', authenticateSession, isAdmin, addParams, upload.array('files', 2), async function(req, res) {
     let doc = res.locals.doc;
     let body = req.body;
     if (doc.status) {
         let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
         try {
+            validateContract(body);
             let cid = await bc.installContract(body.channel, body.name, body.version);
             body.id = cid;
-            appendNewChainContract(body, doc.id);
+            await appendNewChainContract(body, doc.id);
             logger.info(`POST   /api/:bid/contracts bid: ${doc.id}  status: 201`);
             res.status(201).json({ cid: cid.cid });
         } catch (err) {
@@ -532,6 +567,15 @@ router.post('/:bid/:cid/evaluate', prepareEndpoint, async function(req, res) {
         logger.error(`POST   /api/:bid/:cid/evaluate client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 500    error: ${err.message}`);
         res.status(500).json({ error: err.message });
     }
+});
+
+// Errors raised by middlewares (uploads) and file downloads
+router.use(function(err, req, res, next) {
+    let status = err instanceof multer.MulterError ? 400 : (err.status || 500);
+    logger.error(`${req.method}   ${req.originalUrl}  status: ${status} error: ${err.message}`);
+    if (res.headersSent) return next(err);
+    let message = status === 400 ? err.message : (status === 404 ? 'File not found' : 'Internal error');
+    res.status(status).json({ message });
 });
 
 // Helper Functions
