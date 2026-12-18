@@ -59,6 +59,10 @@ router.get('/accounts', requireAdminPage, function(req, res) {
     page(req, res, 'accounts');
 });
 
+router.get('/analytics', requireAdminPage, function(req, res) {
+    page(req, res, 'analytics');
+});
+
 router.get('/account', function(req, res) {
     if (!req.user) return res.redirect('/login?next=%2Faccount');
     page(req, res, 'account', { minPassword: MIN_PASSWORD });

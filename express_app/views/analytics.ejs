@@ -1,0 +1,21 @@
+<%- include('partials/header', { title: 'Analytics', crumbs: [{ label: 'Analytics' }] }) %>
+<div class="page-head"><h1>Analytics</h1></div>
+<div class="filters">
+    <div class="field">
+        <label for="days">Period</label>
+        <select id="days">
+            <option value="1">Last 24 hours</option>
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="0">All time</option>
+        </select>
+    </div>
+    <div class="field">
+        <label for="bid">Blockchain</label>
+        <select id="bid"><option value="">All blockchains</option></select>
+    </div>
+    <button id="refresh" class="btn">Refresh</button>
+</div>
+<div id="report"></div>
+<%- include('partials/footer', { script: 'analytics.js' }) %>

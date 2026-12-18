@@ -77,16 +77,16 @@ async function withBusy(button, label, task) {
 
 const stateBox = (...content) => el('div', { class: 'table-box state' }, ...content);
 
-// columns: [{ label, value: row => text or element }]. `filter` names the text a search box matches.
+// columns: [{ label, value: row => text or element, number: true to align it right }]. `filter` names the text a search box matches.
 function tableView(rows, columns, { empty, filter, placeholder } = {}) {
     if (rows.length === 0) return stateBox(empty);
 
     const body = el('tbody');
     const box = el('div', { class: 'table-box' },
-        el('table', {}, el('thead', {}, el('tr', {}, columns.map(c => el('th', { scope: 'col' }, c.label)))), body));
+        el('table', {}, el('thead', {}, el('tr', {}, columns.map(c => el('th', { scope: 'col', class: c.number && 'number' }, c.label)))), body));
     const none = stateBox('Nothing matches your search.');
     const draw = shown => {
-        body.replaceChildren(...shown.map(row => el('tr', {}, columns.map(c => el('td', {}, c.value(row))))));
+        body.replaceChildren(...shown.map(row => el('tr', {}, columns.map(c => el('td', { class: c.number && 'number' }, c.value(row))))));
         box.hidden = shown.length === 0;
         none.hidden = shown.length !== 0;
     };

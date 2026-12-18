@@ -540,27 +540,11 @@ router.post('/:bid/:cid/insert', prepareEndpoint, async function(req, res) {
     let startTime = Date.now();
     try {
         let result = await bc.submit(message, endpoint, true);
-        let newTX = new Transaction({
-            bid: req.params.bid,
-            cid: req.params.cid,
-            endpoint: message.method,
-            exceptionRaised: false,
-            type: 'insert',
-            inTransit: Date.now() - startTime
-        });
-        newTX.save().catch(logSaveError);
+        recordRequest(req, 'insert', startTime, false);
         logger.info(`POST   /api/:bid/:cid/insert   client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 201`);
         res.status(201).json(result);
     } catch (err) {
-        let newTX = new Transaction({
-            bid: req.params.bid,
-            cid: req.params.cid,
-            endpoint: message.method,
-            exceptionRaised: true,
-            type: 'insert',
-            inTransit: Date.now() - startTime
-        });
-        newTX.save().catch(logSaveError);
+        recordRequest(req, 'insert', startTime, true);
         logger.error(`POST   /api/:bid/:cid/insert   client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 500    error: ${err.message}`);
         res.status(500).json({ error: err.message });
     }
@@ -578,27 +562,11 @@ router.post('/:bid/:cid/evaluate', prepareEndpoint, async function(req, res) {
     let startTime = Date.now();
     try {
         let result = await bc.evaluate(message, endpoint, true);
-        let newTX = new Transaction({
-            bid: req.params.bid,
-            cid: req.params.cid,
-            endpoint: message.method,
-            exceptionRaised: false,
-            type: 'query',
-            inTransit: Date.now() - startTime
-        });
-        newTX.save().catch(logSaveError);
+        recordRequest(req, 'query', startTime, false);
         logger.info(`POST   /api/:bid/:cid/evaluate client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 200`);
         res.json(result);
     } catch (err) {
-        let newTX = new Transaction({
-            bid: req.params.bid,
-            cid: req.params.cid,
-            endpoint: message.method,
-            exceptionRaised: true,
-            type: 'query',
-            inTransit: Date.now() - startTime
-        });
-        newTX.save().catch(logSaveError);
+        recordRequest(req, 'query', startTime, true);
         logger.error(`POST   /api/:bid/:cid/evaluate client: ${req.body.requestor}   bid: ${doc.id}  cid: ${req.params.cid}  status: 500    error: ${err.message}`);
         res.status(500).json({ error: err.message });
     }
@@ -614,8 +582,18 @@ router.use(function(err, req, res, next) {
 });
 
 // Helper Functions
-function logSaveError(err) {
-    logger.error(`function: newTX.save    error: ${err.message}`);
+// Stores what the analytics page reports. Never delays or fails the request itself
+function recordRequest(req, type, startTime, exceptionRaised) {
+    new Transaction({
+        bid: req.params.bid,
+        cid: req.params.cid,
+        endpoint: req.body.message.method,
+        exceptionRaised,
+        type,
+        inTransit: Date.now() - startTime,
+        requestor: req.body.requestor,
+        account: req.user.username
+    }).save().catch(err => logger.error(`function: recordRequest    error: ${err.message}`));
 }
 
 function readContractMethods(folder) {
