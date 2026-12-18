@@ -177,10 +177,11 @@ class ComposeFabric(object):
             orderer = OrderedDict()
             orderer['container_name'] = 'orderer{}.{}'.format(order, self.domain)
             orderer['extends'] = OrderedDict()
-            orderer['extends']['file'] = 'base/docker-compose-base.yaml'
+            orderer['extends']['file'] = 'base/peer-base.yaml'
             orderer['extends']['service'] = 'orderer-base'
             port = 7050 + 1000*order + self.offset
-            orderer['ports'] = ['{}:{}'.format(port, 7050 + self.offset)]
+            orderer['environment'] = ['ORDERER_GENERAL_LISTENPORT={}'.format(port)]
+            orderer['ports'] = ['{0}:{0}'.format(port)]
             self.ports['orderer{}.{}'.format(order, self.domain)] = port
             orderer['networks'] = [self.netName]
             orderer['volumes'] = ['{0}channel-artifacts/genesis.block:/var/hyperledger/orderer/orderer.genesis.block'.format(self.subpath),
@@ -663,7 +664,7 @@ class ComposeFabric(object):
                 consenter['ServerTLSCert'] = 'crypto-config/ordererOrganizations/{0}/orderers/orderer{1}.{0}/tls/server.crt'.format(self.domain, '')
             else:
                 consenter['Host'] = 'orderer{}.{}'.format(orderer, self.domain)
-                consenter['Port'] = self.ports['orderer1.{}'.format(self.domain)] # changed
+                consenter['Port'] = self.ports['orderer{}.{}'.format(orderer, self.domain)]
                 consenter['ClientTLSCert'] = 'crypto-config/ordererOrganizations/{0}/orderers/orderer{1}.{0}/tls/server.crt'.format(self.domain, orderer)
                 consenter['ServerTLSCert'] = 'crypto-config/ordererOrganizations/{0}/orderers/orderer{1}.{0}/tls/server.crt'.format(self.domain, orderer)
             consenters.append(consenter)
@@ -674,7 +675,7 @@ class ComposeFabric(object):
             doc['Profiles']['EtcdRaft']['Orderer']['Addresses'] = CommentedSeq(['{}:{}'.format(c['Host'], self.ports['orderer{}.{}'.format('', self.domain)]) for c in consenters])
         else:
             doc['Orderer']['Addresses'] = ['orderer{}.{}:{}'.format(start_number, self.domain, self.ports['orderer{}.{}'.format(start_number, self.domain)])]
-            doc['Profiles']['EtcdRaft']['Orderer']['Addresses'] = CommentedSeq(['{}:{}'.format(c['Host'], self.ports['orderer{}.{}'.format(start_number, self.domain)]) for c in consenters])
+            doc['Profiles']['EtcdRaft']['Orderer']['Addresses'] = CommentedSeq(['{}:{}'.format(c['Host'], c['Port']) for c in consenters])
         doc['Profiles']['EtcdRaft']['Orderer']['Organizations'] = CommentedSeq()
         doc['Profiles']['EtcdRaft']['Orderer']['Organizations'].extend([doc['Organizations'][0]])
         doc['Profiles']['EtcdRaft']['Orderer']['Capabilities'] = CommentedMap()

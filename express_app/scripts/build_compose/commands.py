@@ -1,4 +1,4 @@
-import subprocess, os, docker
+import subprocess, os, time, docker
 
 # TODO - Set environmental variables for certs (scripts/utils.sh)
 def setGlobals(peer, org, domain, port):
@@ -9,6 +9,16 @@ def setGlobals(peer, org, domain, port):
     globals['CORE_PEER_TLS_ROOTCERT_FILE'] = "/opt/gopath/src/github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org{0}.{1}/peers/peer{2}.org{0}.{1}/tls/ca.crt".format(org, domain, peer)
     globals['CORE_PEER_MSPCONFIGPATH'] = "/opt/gopath/src/github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org{0}.{1}/users/Admin@org{0}.{1}/msp".format(org, domain)
     return globals
+
+# Orderers reject requests until they elect a leader, which takes several seconds when there are many
+def execWithRetry(cli, command, environment, shouldRetry, attempts=20, wait=3):
+    for attempt in range(attempts):
+        result = cli.exec_run(command, environment=environment)
+        if result[0] == 0 or not shouldRetry(result[1]):
+            break
+        if attempt < attempts - 1:
+            time.sleep(wait)
+    return result
 
 # TODO - use peer to create channel
 def createChannel():
@@ -108,9 +118,11 @@ class Fabric:
         globals = setGlobals('0', org, domain, ports['peer0.org{}.{}'.format(org, domain)])
         orderer = 'orderer1.{}:{}'.format(domain, ports['orderer1.{}'.format(domain)])
         command = 'peer channel create -o {} -c {} -f ./channel-artifacts/{}.tx --tls {} --cafile {} >&log.txt'.format(orderer, channelID.lower(), channelName.lower(), 'true', globals['ORDERER_CA'])
-        result = cli.exec_run(command, environment=globals)
-        if result[0] != 0:
-            print('Error during channel creation')
+        # A failed command may still have created the channel (e.g., its first block was not ready in time)
+        fetch = 'peer channel fetch 0 {1}.block -o {0} -c {1} --tls --cafile {2}'.format(orderer, channelID.lower(), globals['ORDERER_CA'])
+        result = execWithRetry(cli, command, globals, lambda _: cli.exec_run(fetch, environment=globals)[0] != 0)
+        if result[0] != 0 and cli.exec_run(fetch, environment=globals)[0] != 0:
+            raise RuntimeError('Channel {} could not be created: {}'.format(channelID, result[1].decode(errors='replace')))
     
     def updateAnchorPeers(self, peer, org, domain, ports, channelID):
         client = docker.from_env()
@@ -118,7 +130,7 @@ class Fabric:
         globals = setGlobals(peer, org, domain, ports['peer{}.org{}.{}'.format(peer, org, domain)])
         orderer = 'orderer1.{}:{}'.format(domain, ports['orderer1.{}'.format(domain)])
         command = 'peer channel update -o {0} -c {1} -f ./channel-artifacts/{2}anchors_{1}.tx --tls {3} --cafile {4} >&log.txt'.format(orderer, channelID.lower(), globals['CORE_PEER_LOCALMSPID'], 'true', globals['ORDERER_CA'])
-        result = cli.exec_run(command, environment=globals)
+        result = execWithRetry(cli, command, globals, lambda output: b'SERVICE_UNAVAILABLE' in output)
         if result[0] != 0:
             print('Error while updating Peer{}:\n{}'.format(peer, result[1]))
 
