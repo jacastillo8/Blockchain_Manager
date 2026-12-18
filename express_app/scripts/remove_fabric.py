@@ -1,22 +1,41 @@
-import sys, argparse, os, re, docker
+import sys, argparse, docker
+
+# Several blockchains share the host, so resources are matched by their exact names:
+# removing "class" must never touch "class2"
 
 def remove_containers(client, target):
-    containers = client.containers.list(all=True)
-    for c in containers:
+    for c in client.containers.list(all=True):
         if target == c.name.split('.')[-1]:
             c.stop()
             c.remove(v=True)
 
+def find_contracts(client, networks):
+    # Started by the peers, which name them after the contract, so only their network tells the owner
+    return [c for c in client.containers.list(all=True)
+            if c.name.startswith('dev-peer') and c.attrs['HostConfig']['NetworkMode'] in networks]
+
+def remove_contracts(client, contracts):
+    # Their images must go too: Fabric would reuse them for a new blockchain with the same owner,
+    # contract name and version
+    for c in contracts:
+        image = c.attrs['Image']
+        try:
+            c.remove(force=True, v=True)
+        except docker.errors.NotFound:
+            pass # its peer removed it while stopping
+        try:
+            client.images.remove(image, force=True)
+        except docker.errors.APIError as err:
+            print('Unable to remove contract image {}: {}'.format(image, err))
+
 def remove_orphan_volumes(client, target):
-    volumes = client.volumes.list(filters={'dangling': 'true'})
-    for v in volumes:
-        if target in v.name:
+    for v in client.volumes.list(filters={'dangling': 'true'}):
+        if v.name.endswith('.' + target):
             v.remove()
 
-def remove_networks(client, target):
-    networks = client.networks.list()
-    for n in networks:
-        if target in n.name:
+def remove_networks(client, networks):
+    for n in client.networks.list():
+        if n.name in networks:
             n.remove()
 
 parser = argparse.ArgumentParser(description='Removes target containers from docker environment.')
@@ -27,14 +46,14 @@ if len(sys.argv) == 1:
     sys.exit(1)
 
 args = parser.parse_args()
+target = args.target.lower() # docker resources are created in lowercase
+
+# <compose project>_<network>. All blockchains used to share the project "net"
+networks = ['net_' + target, 'net{0}_{0}'.format(target)]
 
 client = docker.from_env()
-
-# Remove target containers
-remove_containers(client, args.target)
-
-#Remove target volumes
-remove_orphan_volumes(client, args.target)
-
-#Remove target networks
-remove_networks(client, args.target)
+contracts = find_contracts(client, networks)
+remove_containers(client, target)
+remove_contracts(client, contracts)
+remove_orphan_volumes(client, target)
+remove_networks(client, networks)

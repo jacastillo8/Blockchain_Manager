@@ -98,6 +98,8 @@ class Fabric:
                             close_fds=True, 
                             shell=False, 
                             cwd=self.subpath).wait()
+        if p != 0:
+            raise RuntimeError('docker-compose could not start the network (exit code {})'.format(p))
         print('[+] Network Up.')
 
     def createChannel(self, org, domain, ports, channelName, channelID):

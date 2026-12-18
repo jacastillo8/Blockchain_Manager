@@ -6,10 +6,10 @@ Last Update on Thur Apr  29 2021
 @email: jacastillo8@outlook.com
 """
 
-#FUTURE: RANDOMIZE PORTS OF CONTAINERS AND GENERATE FILE FOR PORTS
 from .commands import Fabric, Caliper
+from . import ports
 
-import os, subprocess, json, yaml, ruamel.yaml, shutil, stat, warnings, time
+import os, re, subprocess, json, yaml, ruamel.yaml, shutil, stat, warnings, time
 from yaml import CLoader as Loader
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
@@ -88,9 +88,21 @@ class ComposeFabric(object):
         self.db = db.lower()
         self.db_creds = db_creds
         self.ports = {}
+        # Added to every host port, so that several blockchains fit in one host
+        self.offset = ports.load(self.subpath)
         self.arm64 = arm64
         self.block = { 'timeout': block_form[0], 'batch_size': { 'max_messages': block_form[1], 'max_bytes': block_form[2] }}
         self.fabric = Fabric(self.path, 'chains/' + subpath, self.arm64)
+
+    def host_ports(self, orderers, offset):
+        # Must list every port published in the compose files
+        peers = sum(self.numPeers)
+        published = [7050] + [7050 + 1000*o for o in range(2, orderers + 2)]
+        published += [7051 + 1000*p for p in range(peers)]
+        published += [7054 + 1000*o for o in range(self.numOrgs)]
+        if self.db == 'couchdb':
+            published += [5984 + 1000*p for p in range(peers)]
+        return set(port + offset for port in published)
 
     def set_orderers(self, number_orderers):
         self.numOrds = number_orderers
@@ -167,8 +179,9 @@ class ComposeFabric(object):
             orderer['extends'] = OrderedDict()
             orderer['extends']['file'] = 'base/docker-compose-base.yaml'
             orderer['extends']['service'] = 'orderer-base'
-            orderer['ports'] = [str(7050 + 1000*order) + ':' + str(7050)]
-            self.ports['orderer{}.{}'.format(order, self.domain)] = (7050 + 1000*order)
+            port = 7050 + 1000*order + self.offset
+            orderer['ports'] = ['{}:{}'.format(port, 7050 + self.offset)]
+            self.ports['orderer{}.{}'.format(order, self.domain)] = port
             orderer['networks'] = [self.netName]
             orderer['volumes'] = ['{0}channel-artifacts/genesis.block:/var/hyperledger/orderer/orderer.genesis.block'.format(self.subpath),
                                     '{0}crypto-config/ordererOrganizations/{1}/orderers/orderer{2}.{1}/msp:/var/hyperledger/orderer/msp'.format(self.subpath, self.domain, order),
@@ -198,8 +211,9 @@ class ComposeFabric(object):
                     db['image'] = 'chinyati/fabric-couchdb:arm64-0.4.20'
                 db['environment'] = ['COUCHDB_USER={}'.format(user),
                                       'COUCHDB_PASSWORD={}'.format(password)]
-                db['ports'] = [str(5984 + 1000*index) + ':' + str(5984)]
-                self.ports['couchdb{}'.format(index)] = (5984 + 1000*index)
+                port = 5984 + 1000*index + self.offset
+                db['ports'] = ['{}:5984'.format(port)]
+                self.ports['couchdb{}'.format(index)] = port
                 db['networks'] = [self.netName]
                 containers.append(db)
                 # Peer Dictionary
@@ -230,8 +244,8 @@ class ComposeFabric(object):
         # Processing CAs
         cas = []
         for org in range(self.numOrgs):
-            port = str(7054 + 1000*org)
-            self.ports['ca.org{}.{}'.format(org + 1, self.domain)] = (7054 + 1000*org)
+            port = str(7054 + 1000*org + self.offset)
+            self.ports['ca.org{}.{}'.format(org + 1, self.domain)] = int(port)
             ca = OrderedDict()
             ca['image'] = 'hyperledger/fabric-ca:1.5.2'
             if self.arm64:
@@ -280,6 +294,9 @@ class ComposeFabric(object):
             doc['services']['orderer-base']['image'] = 'chinyati/fabric-orderer:2.1'
         doc['services']['orderer-base']['environment'] = ['FABRIC_LOGGING_SPEC=INFO',
                                                            'ORDERER_GENERAL_LISTENADDRESS=0.0.0.0',
+                                                           # Clients reach it at localhost with the port they discover in the
+                                                           # channel, so it must be the same inside and outside the container
+                                                           'ORDERER_GENERAL_LISTENPORT={}'.format(7050 + self.offset),
                                                            'ORDERER_GENERAL_GENESISMETHOD=file',
                                                            'ORDERER_GENERAL_GENESISFILE=/var/hyperledger/orderer/orderer.genesis.block',
                                                            'ORDERER_GENERAL_LOCALMSPID=OrdererMSP',
@@ -300,7 +317,8 @@ class ComposeFabric(object):
     
     def create_compose_base(self, export=True):
         orderer_number = 1 #changed
-        self.ports['orderer{}.{}'.format(orderer_number, self.domain)] = 7050 
+        orderer_port = 7050 + self.offset
+        self.ports['orderer{}.{}'.format(orderer_number, self.domain)] = orderer_port
         doc = OrderedDict()
         doc['version'] = '2'
         # Processing Orderer
@@ -309,7 +327,7 @@ class ComposeFabric(object):
         orderer['extends'] = OrderedDict()
         orderer['extends']['file'] = 'peer-base.yaml'
         orderer['extends']['service'] = 'orderer-base'
-        orderer['ports'] = ['7050:7050']
+        orderer['ports'] = ['{0}:{0}'.format(orderer_port)]
         orderer['volumes'] = ['{}channel-artifacts/genesis.block:/var/hyperledger/orderer/orderer.genesis.block'.format(self.subpath),
                                 '{2}crypto-config/ordererOrganizations/{0}/orderers/orderer{1}.{0}/msp:/var/hyperledger/orderer/msp'.format(self.domain, orderer_number, self.subpath), 
                                 '{2}crypto-config/ordererOrganizations/{0}/orderers/orderer{1}.{0}/tls:/var/hyperledger/orderer/tls'.format(self.domain, orderer_number, self.subpath),
@@ -320,7 +338,7 @@ class ComposeFabric(object):
         index = 0
         for org in range(self.numOrgs):
             for peer in range(self.numPeers[org]):
-                port = 7051 + 1000*totalPeers
+                port = 7051 + 1000*totalPeers + self.offset
                 self.ports['peer{}.org{}.{}'.format(peer, org + 1, self.domain)] = port
                 Peer = OrderedDict()
                 Peer['container_name'] = 'peer{}.org{}.{}'.format(peer, org + 1, self.domain)
@@ -340,7 +358,7 @@ class ComposeFabric(object):
                 Peer['extends'] = OrderedDict()
                 Peer['extends']['file'] = 'peer-base.yaml'
                 Peer['extends']['service'] = 'peer-base'
-                Peer['ports'] = [str(7051 + 1000*totalPeers) + ':' + str(7051 + 1000*totalPeers)]
+                Peer['ports'] = ['{0}:{0}'.format(port)]
                 Peer['volumes'] = ['/var/run/:/host/var/run/',
                                      '{3}crypto-config/peerOrganizations/org{0}.{1}/peers/peer{2}.org{0}.{1}/msp:/etc/hyperledger/fabric/msp'.format(org + 1, self.domain, peer, self.subpath),
                                      '{3}crypto-config/peerOrganizations/org{0}.{1}/peers/peer{2}.org{0}.{1}/tls:/etc/hyperledger/fabric/tls'.format(org + 1, self.domain, peer, self.subpath),
@@ -397,7 +415,7 @@ class ComposeFabric(object):
                                'CORE_VM_ENDPOINT=unix:///host/var/run/docker.sock',
                                'FABRIC_LOGGING_SPEC=INFO',
                                'CORE_PEER_ID=cli.{}'.format(self.domain),
-                               'CORE_PEER_ADDRESS=peer0.org1.{}:7051'.format(self.domain),
+                               'CORE_PEER_ADDRESS=peer0.org1.{0}:{1}'.format(self.domain, self.ports['peer0.org1.{}'.format(self.domain)]),
                                'CORE_PEER_LOCALMSPID=Org1MSP',
                                'CORE_PEER_TLS_ENABLED=true',
                                'CORE_PEER_TLS_CERT_FILE=/opt/gopath/src/github.com/hyperledger/fabric/peer/crypto/peerOrganizations/org1.{0}/peers/peer0.org1.{0}/tls/server.crt'.format(self.domain),
@@ -686,7 +704,10 @@ class ComposeFabric(object):
             ryaml.dump(doc, file)
     
     def create_fabric(self, project_name='net', orderers=4):
-        self.project_name = project_name
+        # Compose replaces the containers of services with the same name in the same project (e.g., "cli"),
+        # so each blockchain needs a project of its own
+        self.project_name = '{}{}'.format(project_name, re.sub(r'[^a-z0-9_-]', '-', self.domain.lower()))
+        self.offset = ports.allocate(self.subpath, lambda offset: self.host_ports(orderers, offset))
         # Removing unnecessary directories
         if os.path.exists("{}/config".format(self.subpath)) and os.path.isdir("{}/config".format(self.subpath)):
             shutil.rmtree("{}/config".format(self.subpath))

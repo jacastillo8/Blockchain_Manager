@@ -161,6 +161,8 @@ export class Blockchain {
                     '-C', ...channelNames, '-c', ...consortiums,
                     '--block', this._block.timeout, `${this._block.batch_size.max_messages}`, this._block.batch_size.max_bytes,
                     '--folder', `bc_${domain}`];
+                // Containers left by a failed attempt hold their names, and their volumes hold old ledgers
+                await this.removeContainers(python);
                 logger.info(`function: Blockchain.build     command:    ${python} ${scriptPath} ${args.join(' ')}`);
                 let result = await run(python, [scriptPath, ...args]);
                 if (result.code === 0) {
@@ -195,14 +197,17 @@ export class Blockchain {
 
     // TODO - create method to generate channels ()
 
+    private async removeContainers(python: string) {
+        let scriptPath = 'scripts/remove_fabric.py';
+        let args = ['-t', this._owner];
+        logger.info(`function: Blockchain.removeContainers     command:    ${python} ${scriptPath} ${args.join(' ')}`);
+        let result = await run(python, [scriptPath, ...args]);
+        if (result.code !== 0) throw new Error(`Unable to remove containers: ${result.stderr}`);
+    }
+
    async clean() {
         try {
-            let python = await getPythonEnv();
-            let scriptPath = 'scripts/remove_fabric.py';
-            let args = ['-t', this._owner];
-            logger.info(`function: Blockchain.clean     command:    ${python} ${scriptPath} ${args.join(' ')}`);
-            let result = await run(python, [scriptPath, ...args]);
-            if (result.code !== 0) throw new Error(`Unable to remove containers: ${result.stderr}`);
+            await this.removeContainers(await getPythonEnv());
             if (!removeBCFiles(this._owner)) throw new Error("Unable to remove blockchain files");
             return true;
         } catch (err: any) {
