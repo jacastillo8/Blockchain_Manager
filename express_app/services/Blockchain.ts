@@ -57,6 +57,17 @@ function extractContracts(channels: Channel[]) {
     return parsedContracts;
 }
 
+// Contracts may return nothing or plain text. Neither means that the call failed
+function parseResult(buffer: Buffer) {
+    let text = buffer.toString();
+    if (text === '') return null;
+    try {
+        return JSON.parse(text);
+    } catch (err) {
+        return text;
+    }
+}
+
 async function getPythonEnv() {
     let python = 'python';
     let pythonVersion = await run(python, ['-c', 'import platform; print(platform.python_version())']);
@@ -294,7 +305,7 @@ export class Blockchain {
             const { contract, gateway } = await prepareEndpoint(endpoint, this._owner);
             let buffer = await contract.evaluateTransaction(message.method, JSON.stringify(message.args), JSON.stringify(message.data));
             await gateway.disconnect();
-            if (json) return JSON.parse(buffer.toString());
+            if (json) return parseResult(buffer);
             else return buffer;
         } catch (err: any) {
             throw Error(err.message);
@@ -307,7 +318,7 @@ export class Blockchain {
             const { contract, gateway } = await prepareEndpoint(endpoint, this._owner);
             let buffer = await contract.submitTransaction(message.method, JSON.stringify(message.args), JSON.stringify(message.data));
             await gateway.disconnect();
-            if (json) return JSON.parse(buffer.toString());
+            if (json) return parseResult(buffer);
             else return buffer;
         } catch (err: any) {
             throw Error(err.message);

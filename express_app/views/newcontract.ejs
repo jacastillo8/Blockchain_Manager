@@ -19,8 +19,9 @@
     <div class="field">
         <label for="files">Contract files</label>
         <input type="file" id="files" name="files" accept=".js,.json" multiple required aria-describedby="files-hint">
-        <small id="files-hint">Select the contract's .js file and its package.json together</small>
+        <small id="files-hint">Select the contract's .js file and its package.json together. They are checked here before anything is deployed.</small>
     </div>
+    <div id="report" aria-live="polite"></div>
     <button type="submit" class="btn primary">Deploy contract</button>
 </form>
 <%- include('partials/footer', { script: 'newcontract.js' }) %>

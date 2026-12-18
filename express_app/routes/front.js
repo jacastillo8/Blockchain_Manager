@@ -31,6 +31,10 @@ Object.entries(MOVED).forEach(([path, tab]) => {
     router.get(path, (req, res) => res.redirect(chainUrl(text(req.query.bid), tab)));
 });
 
+router.get('/contract', requireAdminPage, function(req, res) {
+    page(req, res, 'contract', { bid: text(req.query.bid), cid: text(req.query.cid), chainUrl });
+});
+
 router.get('/newcontract', requireAdminPage, function(req, res) {
     page(req, res, 'newcontract', { bid: text(req.query.bid), chid: text(req.query.chid), chainUrl });
 });

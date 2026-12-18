@@ -13,6 +13,7 @@ const { storeChainId, updateChainId, appendNewChainUser,
     updateChainBenchmark, appendNewChannel, removeChainId } = require('../services/ChainModel');
 
 const { validateChain, validateChannel, validateContract, validateUser, badRequest } = require('../services/utils/validate');
+const { findMethods, inspectContract } = require('../services/utils/inspectContract');
 const { authenticateSession, isAdmin } = require('./auth');
 
 const MAX_CHUNK_SIZE = 28; // MB - FUTURE: PROVIDED IN UTILS
@@ -95,6 +96,10 @@ function isBodyEmpty(req, res, next) {
 
 function prepareEndpoint(req, res, next) {
     let doc = res.locals.doc;
+    if (!req.body.message || typeof req.body.message.method !== 'string') {
+        logger.error(`function: prepareEndpoint bid: ${doc.id}  cid: ${req.params.cid}  status: 400 error: Missing message.method`);
+        return res.status(400).json({ message: 'The request needs a message with a method name' });
+    }
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
     let contract = bc.contract(req.params.cid);
     if (Object.keys(contract).length !== 0) {
@@ -378,6 +383,26 @@ router.post('/:bid/contracts', authenticateSession, isAdmin, addParams, upload.a
     } 
 });
 
+// Checks contract files before they are deployed. Nothing is stored or executed
+router.post('/:bid/contracts/check', authenticateSession, isAdmin, function(req, res) {
+    let files = req.body.files;
+    let valid = Array.isArray(files) && files.every(f => f && typeof f.name === 'string' && typeof f.source === 'string');
+    if (!valid) return res.status(400).json({ message: 'A list of files with name and source is required' });
+    logger.info(`POST   /api/:bid/contracts/check user: ${req.session.user.username}   bid: ${res.locals.doc.id}  status: 200`);
+    res.json(inspectContract(files));
+});
+
+// Method names found in the uploaded source, offered as suggestions by the contract page
+router.get('/:bid/contracts/:cid/methods', authenticateSession, isAdmin, function(req, res) {
+    let doc = res.locals.doc;
+    let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
+    let contract = bc.contract(req.params.cid);
+    if (!contract.name) return res.status(404).json({ message: 'Contract not found' });
+    let folder = path.join(__dirname, '..', '..', 'blockchain_base', 'chains', `bc_${doc.owner}`, 'chaincode', path.basename(contract.name));
+    logger.info(`GET    /api/:bid/contracts/:cid/methods user: ${req.session.user.username}   bid: ${doc.id}  cid: ${req.params.cid}  status: 200`);
+    res.json(readContractMethods(folder));
+});
+
 /*router.get('/:bid/contracts/:cid', function(req, res) {
     let doc = res.locals.doc;
     let bc = new Blockchain(doc.orderers, doc.orgs, doc.owner, doc.channels, doc.status, doc.block, doc.benchmark);
@@ -579,6 +604,18 @@ router.use(function(err, req, res, next) {
 });
 
 // Helper Functions
+function readContractMethods(folder) {
+    let methods = new Set();
+    let files = fs.existsSync(folder) ? fs.readdirSync(folder).filter(f => path.extname(f) === '.js') : [];
+    for (let file of files) {
+        let filePath = path.join(folder, file);
+        if (fs.statSync(filePath).size > 5 * 1024 * 1024) continue;
+        let source = fs.readFileSync(filePath, 'utf8');
+        findMethods(source).forEach(name => methods.add(name));
+    }
+    return [...methods];
+}
+
 function translateUserOrg(doc, user) {
     let org = null;
     for (let i=0; i < doc.orgs.length; i++) {

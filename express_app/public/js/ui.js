@@ -45,14 +45,14 @@ function toast(message, type = '') {
 }
 
 // Resolves to true only when the user presses the confirm button.
-function confirmDialog({ title, text, confirm }) {
+function confirmDialog({ title, text, confirm, style = 'danger' }) {
     return new Promise(resolve => {
         const dialog = el('dialog', { 'aria-labelledby': 'dialog-title' },
             el('h2', { id: 'dialog-title' }, title),
             el('p', {}, text),
             el('form', { method: 'dialog', class: 'actions' },
                 el('button', { class: 'btn', value: 'cancel', autofocus: true }, 'Cancel'),
-                el('button', { class: 'btn danger', value: 'confirm' }, confirm)));
+                el('button', { class: `btn ${style}`, value: 'confirm' }, confirm)));
         dialog.addEventListener('close', () => {
             resolve(dialog.returnValue === 'confirm');
             dialog.remove();

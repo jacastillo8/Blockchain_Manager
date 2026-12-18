@@ -41,6 +41,9 @@ npm start              # Starts Blockchain service on Port 4000
 # Remove all containers
 npm run clean
 ```
+### Run contract methods from the browser
+Log in as an admin, open a blockchain and go to its `Contracts` tab. New contracts are checked when you select their files: the form lists the functions found and reports problems before deploying (a quick check, not a security audit). Select a deployed contract to run its methods. Choose a blockchain user and a method, then run a query (reads only) or submit a transaction (writes to the ledger).
+
 ### Use postman collection to interact with service
 * Create a new admin user to operate BCM (`Create Admin User`, with your `SETUP_KEY` in the `Setup-Key` header)
 * Insert new sample transaction to ledger (`Insert Transaction`)

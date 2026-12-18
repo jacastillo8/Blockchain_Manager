@@ -54,7 +54,7 @@ const PANELS = {
     async contracts(chain) {
         const contracts = await api(apiUrl(bid, 'contracts'));
         const table = tableView(contracts, [
-            { label: 'Contract', value: c => c.name },
+            { label: 'Contract', value: c => isAdmin && chain.status ? el('a', { href: pageUrl('/contract', { bid, cid: c.id }) }, c.name) : c.name },
             { label: 'Version', value: c => c.version },
             { label: 'Channel', value: c => c.channel },
             { label: 'Contract ID (cid)', value: c => el('span', { class: 'mono' }, c.id) }
