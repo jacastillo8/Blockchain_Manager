@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const cons = require('consolidate');
 
 const logger = require('./services/utils/logger');
+const { createServer } = require('./services/utils/https');
 
 // Deprecation Warnings removed
 mongoose.set('useNewUrlParser', true);
@@ -46,7 +47,7 @@ app.use(session({
     secret: process.env.SECRET_KEY, // Store session secret in .env
     resave: false,                      // Don't save session if unmodified
     saveUninitialized: true,            // Save new sessions
-    cookie: { secure: false, sameSite: 'lax' } // In production, set secure: true if using https
+    cookie: { secure: true, sameSite: 'lax' } // Only sent over HTTPS
 }));
 
 // Identifies the user behind each request, for routes and views
@@ -80,6 +81,6 @@ app.use(function(err: any, req: any, res: any, next: any) {
 });
 
 let port = process.env.PORT;
-app.listen(port, function() {
-    logger.info(`BCM is serving on port ${port}`);
+createServer(app).listen(port, function() {
+    logger.info(`BCM is serving on https://localhost:${port}`);
 });
